@@ -224,6 +224,9 @@ export function AdminView({
             <code className="bg-white/75 px-1.5 py-0.5 rounded font-mono text-[11px]">
               20261227164500_employee_assignment_confirmation.sql
             </code>
+            <code className="bg-white/75 px-1.5 py-0.5 rounded font-mono text-[11px]">
+              20261227172500_auto_assign_employee_role.sql
+            </code>
           </div>
         </div>
       )}

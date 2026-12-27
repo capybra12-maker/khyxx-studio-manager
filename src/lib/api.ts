@@ -460,23 +460,42 @@ export async function fetchBookings(): Promise<Booking[]> {
   return (data ?? []).map((row) => normalizeBooking(row as Record<string, unknown>));
 }
 
+function deriveDisplayNameFromEmail(email: string): string {
+  const localPart = email.split('@')[0]?.trim() ?? '';
+  if (!localPart) return 'Editor';
+  const cleaned = localPart.replace(/[._-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return 'Editor';
+  return cleaned
+    .split(' ')
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+    .join(' ');
+}
+
 export async function fetchCurrentStaffSession(): Promise<StaffSession | null> {
   if (!isSupabaseConfigured || !supabase) return null;
   const { data: userData, error: userError } = await supabase.auth.getUser();
   if (userError || !userData.user) return null;
 
-  const { data: roleRow, error: roleError } = await supabase
+  const email = userData.user.email ?? '';
+  const { data: roleRow } = await supabase
     .from('staff_roles')
     .select('role, display_name')
     .eq('user_id', userData.user.id)
     .maybeSingle();
 
-  if (roleError || !roleRow) return null;
+  if (!roleRow) {
+    return {
+      userId: userData.user.id,
+      email,
+      role: 'employee',
+      displayName: deriveDisplayNameFromEmail(email),
+    };
+  }
   return {
     userId: userData.user.id,
-    email: userData.user.email ?? '',
-    role: roleRow.role as 'employee' | 'admin',
-    displayName: roleRow.display_name || userData.user.email || '',
+    email,
+    role: roleRow.role === 'admin' ? 'admin' : 'employee',
+    displayName: roleRow.display_name?.trim() || deriveDisplayNameFromEmail(email),
   };
 }
 
@@ -495,24 +514,27 @@ export async function signInStaff(
     throw new Error('Invalid email or password.');
   }
 
-  const { data: roleRow, error: roleError } = await supabase
+  const userEmail = data.user.email ?? email;
+  const { data: roleRow } = await supabase
     .from('staff_roles')
     .select('role, display_name')
     .eq('user_id', data.user.id)
     .maybeSingle();
 
-  if (roleError || !roleRow) {
-    await supabase.auth.signOut();
-    throw new Error(
-      'This account does not have staff access yet. Ask the studio admin to assign your role.',
-    );
+  if (!roleRow) {
+    return {
+      userId: data.user.id,
+      email: userEmail,
+      role: 'employee',
+      displayName: deriveDisplayNameFromEmail(userEmail),
+    };
   }
 
   return {
     userId: data.user.id,
-    email: data.user.email ?? email,
-    role: roleRow.role as 'employee' | 'admin',
-    displayName: roleRow.display_name || data.user.email || email,
+    email: userEmail,
+    role: roleRow.role === 'admin' ? 'admin' : 'employee',
+    displayName: roleRow.display_name?.trim() || deriveDisplayNameFromEmail(userEmail),
   };
 }
 
