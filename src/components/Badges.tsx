@@ -1,6 +1,28 @@
-import type { EventType, ServiceType, WorkStatus } from '../types';
+import type { BookingApproval, EventType, ServiceType, WorkStatus } from '../types';
 import { EVENT_CATALOG, SERVICE_CATALOG } from '../lib/catalog';
 import { platformPillStyle, statusLabel, statusStyle, themePillStyle } from '../lib/format';
+
+export function BookingStatusBadge({ status }: { status: BookingApproval }) {
+  if (status === 'pending') {
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap bg-[#fef6dc] text-[#8a610a] border-[#f4df9b]">
+        Pending
+      </span>
+    );
+  }
+  if (status === 'declined') {
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap bg-[#fdeceb] text-[#9b2c2c] border-[#f4c7c4]">
+        Unavailable
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap bg-[#e6f4ea] text-[#1f6a34] border-[#c5e5cd]">
+      Confirmed
+    </span>
+  );
+}
 
 export function StatusBadge({ status }: { status: WorkStatus }) {
   return (

@@ -92,6 +92,7 @@ export function exportBookingsCSV(bookings: Booking[], commissionRate: number): 
     'Front Name',
     'Event Date',
     'Order Form Completed',
+    'Booking Approval',
     'Theme',
     'Platform',
     'Status',
@@ -123,6 +124,11 @@ export function exportBookingsCSV(bookings: Booking[], commissionRate: number): 
       b.front_name,
       b.event_date ?? '',
       b.form_completed ? 'YES' : 'NO',
+      b.booking_status === 'declined'
+        ? 'Unavailable'
+        : b.booking_status === 'pending'
+          ? 'Pending'
+          : 'Confirmed',
       b.theme,
       b.platform,
       statusLabel(b.status),

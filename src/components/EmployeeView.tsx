@@ -8,6 +8,7 @@ import type {
 } from '../types';
 import { formatDate, formatPHP } from '../lib/format';
 import {
+  BookingStatusBadge,
   EventBadge,
   FormStatusBadge,
   ServiceBadge,
@@ -197,6 +198,9 @@ export function EmployeeView({
                       </span>
                       <EventBadge eventType={b.event_type} />
                       <ServiceBadge service={b.service_availed} />
+                      {b.booking_status !== 'confirmed' && (
+                        <BookingStatusBadge status={b.booking_status} />
+                      )}
                     </div>
                     <FormStatusBadge completed={b.form_completed} />
                   </div>

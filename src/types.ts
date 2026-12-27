@@ -19,6 +19,25 @@ export type ServiceType = 'template' | 'website' | 'web_print' | 'save_the_date'
 
 export type WorkStatus = 'not_started' | 'in_progress' | 'completed';
 
+export type BookingApproval = 'pending' | 'confirmed' | 'declined';
+
+export interface BlockedDate {
+  blocked_date: string;
+  reason: string;
+}
+
+export interface DaySlotCount {
+  pending: number;
+  confirmed: number;
+}
+
+export interface CalendarAvailability {
+  max_per_day: number;
+  blocked_dates: BlockedDate[];
+  counts: Record<string, DaySlotCount>;
+  schemaReady: boolean;
+}
+
 export type AddonKey =
   | 'music'
   | 'rsvp_form'
@@ -55,6 +74,9 @@ export interface Booking {
   platform: string;
   form_completed: boolean;
   status: WorkStatus;
+  booking_status: BookingApproval;
+  availability_note: string;
+  confirmed_at: string | null;
   selected_addons: AddonKey[];
   amount_due: number;
   paid: boolean;
@@ -73,6 +95,7 @@ export interface StudioSettings {
   studio_subtitle: string;
   contact_note: string;
   commission_rate: number;
+  max_bookings_per_day: number;
   editors: string[];
   platforms: string[];
   package_prices: Record<ServiceType, number>;
@@ -96,6 +119,8 @@ export type NewBookingInput = {
   amount_paid?: number;
   assigned_editor?: string;
   staff_notes?: string;
+  booking_status?: BookingApproval;
+  availability_note?: string;
 };
 
 export type BookingUpdateInput = Partial<

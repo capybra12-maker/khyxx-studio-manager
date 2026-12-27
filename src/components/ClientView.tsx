@@ -1,11 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   Baby,
+  Ban,
   Cake,
   CalendarHeart,
   Check,
   CheckCircle2,
   ChevronRight,
+  Clock3,
   Copy,
   Crown,
   Heart,
@@ -15,6 +17,7 @@ import {
 import type {
   AddonKey,
   Booking,
+  CalendarAvailability,
   EventType,
   NewBookingInput,
   ReferenceFile,
@@ -36,10 +39,13 @@ import {
   setRecentOrderCode,
   submitClientOrderForm,
 } from '../lib/api';
+import { AvailabilityCalendar } from './AvailabilityCalendar';
+import { BookingStatusBadge } from './Badges';
 import { OrderFormFields } from './OrderFormFields';
 
 interface ClientViewProps {
   settings: StudioSettings;
+  availability: CalendarAvailability;
   onCreateBooking: (input: NewBookingInput) => Promise<Booking>;
 }
 
@@ -54,6 +60,7 @@ const EVENT_ICONS: Record<EventType, typeof Heart> = {
 
 export function ClientView({
   settings,
+  availability,
   onCreateBooking,
 }: ClientViewProps) {
   const [mode, setMode] = useState<'book' | 'track'>('book');
@@ -524,19 +531,21 @@ export function ClientView({
                     />
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-semibold text-[#4e3c52] mb-1.5">
-                      {catalog.dateLabel} (optional)
+                  <div className="sm:col-span-2 space-y-1.5">
+                    <label className="block text-xs font-semibold text-[#4e3c52]">
+                      {catalog.dateLabel} — check availability (optional)
                     </label>
-                    <input
-                      type="date"
-                      value={eventDate}
-                      onChange={(e) => setEventDate(e.target.value)}
-                      className="w-full rounded-xl border border-[#ded3e2] px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#6d4674]/30 focus:border-[#6d4674]"
+                    <AvailabilityCalendar
+                      selectedDate={eventDate}
+                      availability={availability}
+                      onSelectDate={setEventDate}
                     />
+                    <p className="text-[11px] text-[#7c6a80]">
+                      After you submit, our admin will confirm your date right away.
+                    </p>
                   </div>
 
-                  <div>
+                  <div className="sm:col-span-2">
                     <label className="block text-xs font-semibold text-[#4e3c52] mb-1.5">
                       {catalog.themeLabel} (optional)
                     </label>
@@ -598,7 +607,7 @@ export function ClientView({
                   disabled={submittingBooking}
                   className="px-6 py-3 rounded-xl bg-white text-[#362038] hover:bg-[#f2ebf4] font-bold text-sm transition-colors disabled:opacity-60 cursor-pointer shrink-0"
                 >
-                  {submittingBooking ? 'Booking…' : 'Confirm Booking'}
+                  {submittingBooking ? 'Sending Request…' : 'Request Booking'}
                 </button>
               </div>
             </form>
@@ -607,26 +616,67 @@ export function ClientView({
           {/* STEP 2: CONFIRMATION */}
           {step === 2 && activeBooking && (
             <div className="space-y-4">
-              {/* Green confirmation banner matching Image 1 */}
-              <div className="rounded-2xl bg-[#eaf5ec] border border-[#c8e6cf] p-5 flex items-start justify-between gap-3">
+              {/* Status-aware confirmation banner */}
+              <div
+                className={`rounded-2xl border p-5 flex items-start justify-between gap-3 ${
+                  activeBooking.booking_status === 'confirmed'
+                    ? 'bg-[#eaf5ec] border-[#c8e6cf]'
+                    : activeBooking.booking_status === 'declined'
+                      ? 'bg-[#fdeceb] border-[#f4c7c4]'
+                      : 'bg-[#fef8e6] border-[#f3dfa2]'
+                }`}
+              >
                 <div className="flex items-start gap-3">
-                  <CheckCircle2 className="w-6 h-6 text-[#246e38] shrink-0 mt-0.5" />
+                  {activeBooking.booking_status === 'confirmed' ? (
+                    <CheckCircle2 className="w-6 h-6 text-[#246e38] shrink-0 mt-0.5" />
+                  ) : activeBooking.booking_status === 'declined' ? (
+                    <Ban className="w-6 h-6 text-[#9b2c2c] shrink-0 mt-0.5" />
+                  ) : (
+                    <Clock3 className="w-6 h-6 text-[#9a6b0a] shrink-0 mt-0.5" />
+                  )}
                   <div>
-                    <div className="text-base font-bold text-[#1e5c2f]">
-                      Booking confirmed!
+                    <div
+                      className={`text-base font-bold ${
+                        activeBooking.booking_status === 'confirmed'
+                          ? 'text-[#1e5c2f]'
+                          : activeBooking.booking_status === 'declined'
+                            ? 'text-[#8c2323]'
+                            : 'text-[#7a5406]'
+                      }`}
+                    >
+                      {activeBooking.booking_status === 'confirmed'
+                        ? 'Booking confirmed!'
+                        : activeBooking.booking_status === 'declined'
+                          ? 'Selected date is unavailable'
+                          : 'Booking request received!'}
                     </div>
-                    <div className="text-sm text-[#2d6d3f] mt-0.5">
+                    <div
+                      className={`text-sm mt-0.5 ${
+                        activeBooking.booking_status === 'confirmed'
+                          ? 'text-[#2d6d3f]'
+                          : activeBooking.booking_status === 'declined'
+                            ? 'text-[#9b2c2c]'
+                            : 'text-[#8a610a]'
+                      }`}
+                    >
                       Order ID:{' '}
                       <strong className="tracking-wide font-extrabold">
                         {activeBooking.order_code}
                       </strong>
+                      {activeBooking.booking_status === 'pending' &&
+                        ' · Awaiting admin confirmation'}
                     </div>
+                    {activeBooking.availability_note && (
+                      <div className="text-xs mt-1.5 font-medium text-[#4e3c52]">
+                        Note from studio: {activeBooking.availability_note}
+                      </div>
+                    )}
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => handleCopyOrderCode(activeBooking.order_code)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#b9dec2] text-[#246e38] text-xs font-semibold hover:bg-[#f5fbf6] cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-black/10 text-[#362038] text-xs font-semibold hover:bg-[#faf7fb] cursor-pointer shrink-0"
                 >
                   {copiedId ? (
                     <>
@@ -719,15 +769,41 @@ export function ClientView({
           {/* STEP 3: ORDER FORM */}
           {step === 3 && activeBooking && (
             <div className="space-y-4">
-              {/* Green confirmation bar matching Image 1 */}
-              <div className="rounded-2xl bg-[#eaf5ec] border border-[#c8e6cf] px-4 py-3 flex items-center justify-between gap-2">
+              {/* Status-aware confirmation bar */}
+              <div
+                className={`rounded-2xl border px-4 py-3 flex items-center justify-between gap-2 ${
+                  activeBooking.booking_status === 'confirmed'
+                    ? 'bg-[#eaf5ec] border-[#c8e6cf]'
+                    : activeBooking.booking_status === 'declined'
+                      ? 'bg-[#fdeceb] border-[#f4c7c4]'
+                      : 'bg-[#fef8e6] border-[#f3dfa2]'
+                }`}
+              >
                 <div className="flex items-center gap-2.5">
-                  <CheckCircle2 className="w-5 h-5 text-[#246e38]" />
+                  {activeBooking.booking_status === 'confirmed' ? (
+                    <CheckCircle2 className="w-5 h-5 text-[#246e38]" />
+                  ) : activeBooking.booking_status === 'declined' ? (
+                    <Ban className="w-5 h-5 text-[#9b2c2c]" />
+                  ) : (
+                    <Clock3 className="w-5 h-5 text-[#9a6b0a]" />
+                  )}
                   <div>
-                    <div className="text-sm font-bold text-[#1e5c2f]">
-                      Booking confirmed!
+                    <div
+                      className={`text-sm font-bold ${
+                        activeBooking.booking_status === 'confirmed'
+                          ? 'text-[#1e5c2f]'
+                          : activeBooking.booking_status === 'declined'
+                            ? 'text-[#8c2323]'
+                            : 'text-[#7a5406]'
+                      }`}
+                    >
+                      {activeBooking.booking_status === 'confirmed'
+                        ? 'Booking confirmed!'
+                        : activeBooking.booking_status === 'declined'
+                          ? 'Date unavailable — please message us'
+                          : 'Awaiting admin confirmation'}
                     </div>
-                    <div className="text-xs text-[#2d6d3f]">
+                    <div className="text-xs text-[#4e3c52]">
                       Order ID: <strong>{activeBooking.order_code}</strong>
                     </div>
                   </div>
@@ -735,7 +811,7 @@ export function ClientView({
                 <button
                   type="button"
                   onClick={() => handleCopyOrderCode(activeBooking.order_code)}
-                  className="text-xs font-semibold text-[#246e38] hover:underline cursor-pointer"
+                  className="text-xs font-semibold text-[#362038] hover:underline cursor-pointer"
                 >
                   {copiedId ? 'Copied!' : 'Copy ID'}
                 </button>
@@ -879,21 +955,55 @@ export function ClientView({
                     {SERVICE_CATALOG[trackedBooking.service_availed].shortLabel}
                   </p>
                 </div>
-                <span
-                  className={`px-3 py-1 rounded-full text-xs font-bold border ${
-                    trackedBooking.paid
-                      ? 'bg-[#eaf5ec] text-[#1f6a34] border-[#c5e5cd]'
-                      : 'bg-[#fef6dc] text-[#8a610a] border-[#f4df9b]'
-                  }`}
-                >
-                  {trackedBooking.paid ? 'Paid' : 'Awaiting Payment'}
-                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <BookingStatusBadge status={trackedBooking.booking_status} />
+                  <span
+                    className={`px-3 py-0.5 rounded-full text-[11px] font-bold border ${
+                      trackedBooking.paid
+                        ? 'bg-[#eaf5ec] text-[#1f6a34] border-[#c5e5cd]'
+                        : 'bg-[#fef6dc] text-[#8a610a] border-[#f4df9b]'
+                    }`}
+                  >
+                    {trackedBooking.paid ? 'Paid' : 'Awaiting Payment'}
+                  </span>
+                </div>
               </div>
+
+              {trackedBooking.booking_status === 'pending' && (
+                <div className="rounded-xl bg-[#fef8e6] border border-[#f3dfa2] px-4 py-2.5 text-xs text-[#7a5406]">
+                  <strong>Pending Admin Confirmation:</strong> We received your
+                  booking request! Our admin will confirm your requested date shortly.
+                  You can already fill out your order form below.
+                </div>
+              )}
+
+              {trackedBooking.booking_status === 'declined' && (
+                <div className="rounded-xl bg-[#fdeceb] border border-[#f4c7c4] px-4 py-2.5 text-xs text-[#8c2323]">
+                  <strong>Date Unavailable:</strong>{' '}
+                  {trackedBooking.availability_note ||
+                    'Please message us on Facebook or Messenger so we can move you to an open date.'}
+                </div>
+              )}
+
+              {trackedBooking.booking_status === 'confirmed' &&
+                trackedBooking.availability_note && (
+                  <div className="rounded-xl bg-[#eaf5ec] border border-[#c8e6cf] px-4 py-2.5 text-xs text-[#1e5c2f]">
+                    <strong>Note from studio:</strong> {trackedBooking.availability_note}
+                  </div>
+                )}
 
               {/* Simple 4-step progress tracker */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {[
-                  { label: 'Booked', done: true },
+                  {
+                    label:
+                      trackedBooking.booking_status === 'confirmed'
+                        ? 'Date Confirmed'
+                        : trackedBooking.booking_status === 'declined'
+                          ? 'Needs New Date'
+                          : 'Awaiting Approval',
+                    done: trackedBooking.booking_status === 'confirmed',
+                  },
                   { label: 'Form Submitted', done: trackedBooking.form_completed },
                   {
                     label: 'In Progress',

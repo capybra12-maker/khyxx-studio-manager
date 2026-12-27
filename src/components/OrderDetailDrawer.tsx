@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import {
+  Ban,
   Check,
+  CheckCircle2,
+  Clock3,
   Copy,
   Download,
   FileText,
@@ -10,6 +13,7 @@ import {
 } from 'lucide-react';
 import type {
   Booking,
+  BookingApproval,
   BookingUpdateInput,
   StudioSettings,
   WorkStatus,
@@ -21,7 +25,13 @@ import {
   SERVICE_CATALOG,
 } from '../lib/catalog';
 import { formatBytes, formatDate, formatPHP } from '../lib/format';
-import { EventBadge, FormStatusBadge, PlatformPill, ServiceBadge } from './Badges';
+import {
+  BookingStatusBadge,
+  EventBadge,
+  FormStatusBadge,
+  PlatformPill,
+  ServiceBadge,
+} from './Badges';
 
 interface OrderDetailDrawerProps {
   booking: Booking | null;
@@ -41,6 +51,9 @@ export function OrderDetailDrawer({
   onDelete,
 }: OrderDetailDrawerProps) {
   const [status, setStatus] = useState<WorkStatus>('not_started');
+  const [availabilityNote, setAvailabilityNote] = useState('');
+  const [decisionBusy, setDecisionBusy] = useState(false);
+  const [decisionError, setDecisionError] = useState<string | null>(null);
   const [editor, setEditor] = useState('');
   const [notes, setNotes] = useState('');
   const [paid, setPaid] = useState(false);
@@ -54,6 +67,8 @@ export function OrderDetailDrawer({
   useEffect(() => {
     if (!booking) return;
     setStatus(booking.status);
+    setAvailabilityNote(booking.availability_note ?? '');
+    setDecisionError(null);
     setEditor(booking.assigned_editor);
     setNotes(booking.staff_notes);
     setPaid(booking.paid);
@@ -64,6 +79,25 @@ export function OrderDetailDrawer({
   }, [booking]);
 
   if (!booking) return null;
+
+  const handleDecision = async (nextStatus: BookingApproval) => {
+    setDecisionBusy(true);
+    setDecisionError(null);
+    try {
+      await onUpdate(booking.id, {
+        booking_status: nextStatus,
+        availability_note: availabilityNote.trim(),
+        confirmed_at:
+          nextStatus === 'confirmed' ? new Date().toISOString() : null,
+      });
+    } catch (err) {
+      setDecisionError(
+        err instanceof Error ? err.message : 'Could not update confirmation status.',
+      );
+    } finally {
+      setDecisionBusy(false);
+    }
+  };
 
   const sections = getOrderFormSections(booking.event_type, booking.selected_addons);
   const commission = Math.round(
@@ -135,6 +169,7 @@ export function OrderDetailDrawer({
               </span>
               <EventBadge eventType={booking.event_type} />
               <ServiceBadge service={booking.service_availed} />
+              <BookingStatusBadge status={booking.booking_status} />
             </div>
             <h3 className="text-lg font-bold text-[#2b1f2d] mt-1.5">
               {booking.front_name || booking.client_name}
@@ -182,6 +217,75 @@ export function OrderDetailDrawer({
               </div>
             </div>
           </div>
+
+          {/* Admin Booking Confirmation Panel */}
+          {isAdmin && (
+            <div
+              className={`rounded-2xl border p-4 space-y-3 ${
+                booking.booking_status === 'pending'
+                  ? 'bg-[#fef9e7] border-[#f3dfa2]'
+                  : booking.booking_status === 'declined'
+                    ? 'bg-[#fdf1f0] border-[#f4c7c4]'
+                    : 'bg-[#f2faf4] border-[#c8e6cf]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-[#3b293e]">
+                  Booking Date Confirmation
+                </h4>
+                <BookingStatusBadge status={booking.booking_status} />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-[#5c4a60] mb-1">
+                  Optional message to client (shown on Track Order)
+                </label>
+                <input
+                  type="text"
+                  value={availabilityNote}
+                  onChange={(e) => setAvailabilityNote(e.target.value)}
+                  placeholder="e.g. Slot reserved! Or suggest another open date…"
+                  className="w-full rounded-xl border border-[#dfd3e3] bg-white px-3 py-2 text-xs"
+                />
+              </div>
+
+              {decisionError && (
+                <div className="text-xs text-[#9b2c2c] bg-white/80 border border-[#f4c7c4] rounded-lg px-3 py-1.5">
+                  {decisionError}
+                </div>
+              )}
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={decisionBusy}
+                  onClick={() => void handleDecision('confirmed')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#246e38] hover:bg-[#1e5c2f] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Confirm Booking
+                </button>
+                <button
+                  type="button"
+                  disabled={decisionBusy}
+                  onClick={() => void handleDecision('pending')}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-[#e5c977] text-[#7a5406] hover:bg-[#fef6dc] text-xs font-semibold cursor-pointer disabled:opacity-60"
+                >
+                  <Clock3 className="w-3.5 h-3.5" />
+                  Keep Pending
+                </button>
+                <button
+                  type="button"
+                  disabled={decisionBusy}
+                  onClick={() => void handleDecision('declined')}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-[#e6b3b0] text-[#9b2c2c] hover:bg-[#fdeceb] text-xs font-semibold cursor-pointer disabled:opacity-60"
+                >
+                  <Ban className="w-3.5 h-3.5" />
+                  Mark Unavailable
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Workflow Controls */}
           <div className="bg-white rounded-2xl border border-[#ebe4ed] p-4 space-y-3.5">

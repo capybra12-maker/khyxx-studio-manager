@@ -1,6 +1,10 @@
 import type {
+  BlockedDate,
   Booking,
+  BookingApproval,
   BookingUpdateInput,
+  CalendarAvailability,
+  DaySlotCount,
   NewBookingInput,
   ReferenceFile,
   StaffSession,
@@ -12,6 +16,7 @@ import { isSupabaseConfigured, STORAGE_BUCKET, supabase } from './supabase';
 
 const LOCAL_BOOKINGS_KEY = 'khyxx_sm_bookings_v1';
 const LOCAL_SETTINGS_KEY = 'khyxx_sm_settings_v1';
+const LOCAL_BLOCKED_DATES_KEY = 'khyxx_sm_blocked_dates_v1';
 const RECENT_ORDER_KEY = 'khyxx_sm_recent_order_code';
 
 export function getRecentOrderCode(): string | null {
@@ -52,6 +57,9 @@ function getDemoBookings(): Booking[] {
       platform: 'FB Page',
       form_completed: true,
       status: 'in_progress',
+      booking_status: 'confirmed',
+      availability_note: '',
+      confirmed_at: now,
       selected_addons: ['music', 'rsvp_form', 'countdown'],
       amount_due: 1159,
       paid: true,
@@ -90,6 +98,9 @@ function getDemoBookings(): Booking[] {
       platform: 'TikTok',
       form_completed: true,
       status: 'completed',
+      booking_status: 'confirmed',
+      availability_note: '',
+      confirmed_at: now,
       selected_addons: ['music', 'album', 'faqs'],
       amount_due: 1599,
       paid: true,
@@ -122,6 +133,9 @@ function getDemoBookings(): Booking[] {
       platform: 'FB Page',
       form_completed: false,
       status: 'not_started',
+      booking_status: 'pending',
+      availability_note: '',
+      confirmed_at: null,
       selected_addons: ['map_links'],
       amount_due: 959,
       paid: false,
@@ -168,7 +182,45 @@ function readLocalSettings(): StudioSettings {
   }
 }
 
+function readLocalBlockedDates(): BlockedDate[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_BLOCKED_DATES_KEY);
+    if (!raw) return [];
+    return JSON.parse(raw) as BlockedDate[];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalBlockedDates(items: BlockedDate[]): void {
+  try {
+    localStorage.setItem(LOCAL_BLOCKED_DATES_KEY, JSON.stringify(items));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function isMissingSchemaError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { code?: string; message?: string };
+  const msg = String(e.message ?? '').toLowerCase();
+  return (
+    e.code === '42703' ||
+    e.code === '42883' ||
+    e.code === '42P01' ||
+    e.code === 'PGRST202' ||
+    e.code === 'PGRST204' ||
+    e.code === 'PGRST205' ||
+    msg.includes('could not find the function') ||
+    msg.includes('does not exist') ||
+    msg.includes('schema cache')
+  );
+}
+
 function normalizeBooking(row: Record<string, unknown>): Booking {
+  const rawApproval = String(row.booking_status ?? 'confirmed');
+  const booking_status: BookingApproval =
+    rawApproval === 'pending' || rawApproval === 'declined' ? rawApproval : 'confirmed';
   return {
     id: Number(row.id),
     order_code: String(row.order_code ?? ''),
@@ -183,6 +235,9 @@ function normalizeBooking(row: Record<string, unknown>): Booking {
     platform: String(row.platform ?? 'FB Page'),
     form_completed: Boolean(row.form_completed),
     status: (row.status as Booking['status']) ?? 'not_started',
+    booking_status,
+    availability_note: String(row.availability_note ?? ''),
+    confirmed_at: row.confirmed_at ? String(row.confirmed_at) : null,
     selected_addons: Array.isArray(row.selected_addons)
       ? (row.selected_addons as Booking['selected_addons'])
       : [],
@@ -217,6 +272,7 @@ export async function fetchSettings(): Promise<StudioSettings> {
     ...DEFAULT_SETTINGS,
     ...data,
     commission_rate: Number(data.commission_rate ?? 40),
+    max_bookings_per_day: Number(data.max_bookings_per_day ?? 3),
   };
 }
 
@@ -228,27 +284,150 @@ export async function saveSettings(
     localStorage.setItem(LOCAL_SETTINGS_KEY, JSON.stringify(next));
     return next;
   }
-  const { data, error } = await supabase
+  const basePayload = {
+    studio_name: updates.studio_name,
+    studio_subtitle: updates.studio_subtitle,
+    contact_note: updates.contact_note,
+    commission_rate: updates.commission_rate,
+    editors: updates.editors,
+    platforms: updates.platforms,
+    package_prices: updates.package_prices,
+    addon_prices: updates.addon_prices,
+  };
+  let { data, error } = await supabase
     .from('studio_settings')
     .update({
-      studio_name: updates.studio_name,
-      studio_subtitle: updates.studio_subtitle,
-      contact_note: updates.contact_note,
-      commission_rate: updates.commission_rate,
-      editors: updates.editors,
-      platforms: updates.platforms,
-      package_prices: updates.package_prices,
-      addon_prices: updates.addon_prices,
+      ...basePayload,
+      max_bookings_per_day: updates.max_bookings_per_day,
     })
     .eq('id', 1)
     .select('*')
     .single();
+  if (error && isMissingSchemaError(error)) {
+    const retry = await supabase
+      .from('studio_settings')
+      .update(basePayload)
+      .eq('id', 1)
+      .select('*')
+      .single();
+    data = retry.data;
+    error = retry.error;
+  }
   if (error) throw error;
   return {
     ...DEFAULT_SETTINGS,
     ...data,
     commission_rate: Number(data.commission_rate ?? 40),
+    max_bookings_per_day: Number(data.max_bookings_per_day ?? updates.max_bookings_per_day ?? 3),
   };
+}
+
+export async function fetchAvailability(): Promise<CalendarAvailability> {
+  if (!isSupabaseConfigured || !supabase) {
+    const settings = readLocalSettings();
+    const list = readLocalBookings();
+    const counts: Record<string, DaySlotCount> = {};
+    list.forEach((b) => {
+      if (!b.event_date || b.booking_status === 'declined') return;
+      const cur = counts[b.event_date] ?? { pending: 0, confirmed: 0 };
+      if (b.booking_status === 'pending') cur.pending += 1;
+      else cur.confirmed += 1;
+      counts[b.event_date] = cur;
+    });
+    return {
+      max_per_day: Number(settings.max_bookings_per_day ?? 3),
+      blocked_dates: readLocalBlockedDates(),
+      counts,
+      schemaReady: true,
+    };
+  }
+
+  const { data, error } = await supabase.rpc('get_calendar_availability');
+  if (error) {
+    if (isMissingSchemaError(error)) {
+      return {
+        max_per_day: 3,
+        blocked_dates: [],
+        counts: {},
+        schemaReady: false,
+      };
+    }
+    throw error;
+  }
+
+  const payload = (data ?? {}) as {
+    max_per_day?: number;
+    blocked_dates?: BlockedDate[];
+    counts?: Array<{ date: string; pending: number; confirmed: number }>;
+  };
+  const counts: Record<string, DaySlotCount> = {};
+  (payload.counts ?? []).forEach((c) => {
+    if (!c.date) return;
+    counts[String(c.date)] = {
+      pending: Number(c.pending ?? 0),
+      confirmed: Number(c.confirmed ?? 0),
+    };
+  });
+
+  return {
+    max_per_day: Number(payload.max_per_day ?? 3),
+    blocked_dates: Array.isArray(payload.blocked_dates)
+      ? payload.blocked_dates.map((bd) => ({
+          blocked_date: String(bd.blocked_date),
+          reason: String(bd.reason || 'Unavailable'),
+        }))
+      : [],
+    counts,
+    schemaReady: true,
+  };
+}
+
+export async function blockStudioDate(
+  dateStr: string,
+  reason: string,
+): Promise<void> {
+  const cleanReason = reason.trim() || 'Unavailable';
+  if (!isSupabaseConfigured || !supabase) {
+    const existing = readLocalBlockedDates().filter((d) => d.blocked_date !== dateStr);
+    writeLocalBlockedDates(
+      [...existing, { blocked_date: dateStr, reason: cleanReason }].sort((a, b) =>
+        a.blocked_date.localeCompare(b.blocked_date),
+      ),
+    );
+    return;
+  }
+  const { error } = await supabase
+    .from('blocked_dates')
+    .upsert({ blocked_date: dateStr, reason: cleanReason });
+  if (error) {
+    if (isMissingSchemaError(error)) {
+      throw new Error(
+        'Please run the new availability SQL migration in Supabase SQL Editor first.',
+      );
+    }
+    throw error;
+  }
+}
+
+export async function unblockStudioDate(dateStr: string): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) {
+    writeLocalBlockedDates(
+      readLocalBlockedDates().filter((d) => d.blocked_date !== dateStr),
+    );
+    return;
+  }
+  const { error } = await supabase
+    .from('blocked_dates')
+    .delete()
+    .eq('blocked_date', dateStr);
+  if (error) {
+    if (isMissingSchemaError(error)) {
+      throw new Error(
+        'Please run the new availability SQL migration in Supabase SQL Editor first.',
+      );
+    }
+    throw error;
+  }
 }
 
 export async function fetchBookings(): Promise<Booking[]> {
@@ -342,7 +521,27 @@ export async function fetchBookingByOrderCode(orderCode: string): Promise<Bookin
 
 export async function createClientBooking(input: NewBookingInput): Promise<Booking> {
   if (!isSupabaseConfigured || !supabase) {
-    return createBooking(input);
+    if (input.event_date) {
+      const avail = await fetchAvailability();
+      const blocked = avail.blocked_dates.find((d) => d.blocked_date === input.event_date);
+      if (blocked) {
+        throw new Error(
+          `Sorry, ${input.event_date} is marked unavailable (${blocked.reason}). Please choose another date.`,
+        );
+      }
+      const slot = avail.counts[input.event_date];
+      const taken = (slot?.pending ?? 0) + (slot?.confirmed ?? 0);
+      if (taken >= avail.max_per_day) {
+        throw new Error(
+          `Sorry, ${input.event_date} is already fully booked. Please choose another date.`,
+        );
+      }
+    }
+    return createBooking({
+      ...input,
+      booking_status: 'pending',
+      availability_note: '',
+    });
   }
   const { data, error } = await supabase.rpc('create_client_booking', {
     p_client_name: input.client_name.trim(),
@@ -417,6 +616,10 @@ export async function createBooking(input: NewBookingInput): Promise<Booking> {
       platform: input.platform || 'FB Page',
       form_completed: false,
       status: 'not_started',
+      booking_status: input.booking_status ?? 'confirmed',
+      availability_note: input.availability_note ?? '',
+      confirmed_at:
+        (input.booking_status ?? 'confirmed') === 'confirmed' ? now : null,
       selected_addons: input.selected_addons,
       amount_due: input.amount_due,
       paid: Boolean(input.paid),
@@ -432,28 +635,46 @@ export async function createBooking(input: NewBookingInput): Promise<Booking> {
     return created;
   }
 
-  const { data, error } = await supabase
+  const baseInsert = {
+    order_code: '',
+    client_name: input.client_name.trim(),
+    client_contact: input.client_contact.trim(),
+    booked_date: input.booked_date || todayISO(),
+    event_type: input.event_type,
+    service_availed: input.service_availed,
+    front_name: input.front_name.trim(),
+    event_date: input.event_date || null,
+    theme: input.theme.trim(),
+    platform: input.platform || 'FB Page',
+    selected_addons: input.selected_addons,
+    amount_due: input.amount_due,
+    paid: Boolean(input.paid),
+    amount_paid: Number(input.amount_paid ?? 0),
+    assigned_editor: input.assigned_editor ?? '',
+    staff_notes: input.staff_notes ?? '',
+  };
+
+  let { data, error } = await supabase
     .from('bookings')
     .insert({
-      order_code: '',
-      client_name: input.client_name.trim(),
-      client_contact: input.client_contact.trim(),
-      booked_date: input.booked_date || todayISO(),
-      event_type: input.event_type,
-      service_availed: input.service_availed,
-      front_name: input.front_name.trim(),
-      event_date: input.event_date || null,
-      theme: input.theme.trim(),
-      platform: input.platform || 'FB Page',
-      selected_addons: input.selected_addons,
-      amount_due: input.amount_due,
-      paid: Boolean(input.paid),
-      amount_paid: Number(input.amount_paid ?? 0),
-      assigned_editor: input.assigned_editor ?? '',
-      staff_notes: input.staff_notes ?? '',
+      ...baseInsert,
+      booking_status: input.booking_status ?? 'confirmed',
+      confirmed_at:
+        (input.booking_status ?? 'confirmed') === 'confirmed'
+          ? new Date().toISOString()
+          : null,
     })
     .select('*')
     .single();
+  if (error && isMissingSchemaError(error)) {
+    const retry = await supabase
+      .from('bookings')
+      .insert(baseInsert)
+      .select('*')
+      .single();
+    data = retry.data;
+    error = retry.error;
+  }
   if (error) throw error;
   return normalizeBooking(data as Record<string, unknown>);
 }
@@ -483,7 +704,14 @@ export async function updateBooking(
     .eq('id', id)
     .select('*')
     .single();
-  if (error) throw error;
+  if (error) {
+    if (isMissingSchemaError(error)) {
+      throw new Error(
+        'Please run the new booking confirmation SQL migration in Supabase SQL Editor first.',
+      );
+    }
+    throw error;
+  }
   return normalizeBooking(data as Record<string, unknown>);
 }
 

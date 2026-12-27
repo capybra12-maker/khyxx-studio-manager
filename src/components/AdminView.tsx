@@ -1,6 +1,9 @@
 import { useMemo, useState } from 'react';
 import {
+  Ban,
   CalendarDays,
+  CheckCircle2,
+  Clock3,
   Copy,
   Download,
   Eye,
@@ -11,15 +14,29 @@ import {
 } from 'lucide-react';
 import type {
   Booking,
+  BookingApproval,
   BookingUpdateInput,
+  CalendarAvailability,
   NewBookingInput,
   ServiceType,
   StudioSettings,
   WorkStatus,
 } from '../types';
-import { SERVICE_CATALOG } from '../lib/catalog';
-import { exportBookingsCSV, formatPHP, formatShortDate } from '../lib/format';
-import { FormStatusBadge, PlatformPill, ServiceBadge, ThemePill } from './Badges';
+import { EVENT_CATALOG, SERVICE_CATALOG } from '../lib/catalog';
+import {
+  exportBookingsCSV,
+  formatDate,
+  formatPHP,
+  formatShortDate,
+} from '../lib/format';
+import { isSupabaseConfigured } from '../lib/supabase';
+import {
+  BookingStatusBadge,
+  FormStatusBadge,
+  PlatformPill,
+  ServiceBadge,
+  ThemePill,
+} from './Badges';
 import { CalendarTab } from './CalendarTab';
 import { SettingsTab } from './SettingsTab';
 import { NewBookingModal } from './NewBookingModal';
@@ -27,8 +44,11 @@ import { NewBookingModal } from './NewBookingModal';
 interface AdminViewProps {
   bookings: Booking[];
   settings: StudioSettings;
+  availability: CalendarAvailability;
   onCreateBooking: (input: NewBookingInput) => Promise<Booking>;
   onUpdateBooking: (id: number, patch: BookingUpdateInput) => Promise<void>;
+  onBlockDate: (dateStr: string, reason: string) => Promise<void>;
+  onUnblockDate: (dateStr: string) => Promise<void>;
   onOpenBooking: (booking: Booking) => void;
   onSaveSettings: (
     next: Omit<StudioSettings, 'id' | 'updated_at'>,
@@ -38,8 +58,11 @@ interface AdminViewProps {
 export function AdminView({
   bookings,
   settings,
+  availability,
   onCreateBooking,
   onUpdateBooking,
+  onBlockDate,
+  onUnblockDate,
   onOpenBooking,
   onSaveSettings,
 }: AdminViewProps) {
@@ -48,15 +71,23 @@ export function AdminView({
 
   // Filters
   const [search, setSearch] = useState('');
+  const [approvalFilter, setApprovalFilter] = useState<'all' | BookingApproval>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | WorkStatus>('all');
   const [serviceFilter, setServiceFilter] = useState<'all' | ServiceType>('all');
   const [paidFilter, setPaidFilter] = useState<'all' | 'paid' | 'unpaid'>('all');
   const [formFilter, setFormFilter] = useState<'all' | 'yes' | 'no'>('all');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const pendingConfirmations = useMemo(
+    () => bookings.filter((b) => b.booking_status === 'pending'),
+    [bookings],
+  );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return bookings.filter((b) => {
+      if (approvalFilter !== 'all' && b.booking_status !== approvalFilter) return false;
       if (statusFilter !== 'all' && b.status !== statusFilter) return false;
       if (serviceFilter !== 'all' && b.service_availed !== serviceFilter) return false;
       if (paidFilter === 'paid' && !b.paid) return false;
@@ -78,7 +109,29 @@ export function AdminView({
       }
       return true;
     });
-  }, [bookings, search, statusFilter, serviceFilter, paidFilter, formFilter]);
+  }, [
+    bookings,
+    search,
+    approvalFilter,
+    statusFilter,
+    serviceFilter,
+    paidFilter,
+    formFilter,
+  ]);
+
+  const handleQuickApproval = async (id: number, next: BookingApproval) => {
+    setActionError(null);
+    try {
+      await onUpdateBooking(id, {
+        booking_status: next,
+        confirmed_at: next === 'confirmed' ? new Date().toISOString() : null,
+      });
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Could not update confirmation status.',
+      );
+    }
+  };
 
   const kpis = useMemo(() => {
     const totalCollected = bookings.reduce(
@@ -146,6 +199,91 @@ export function AdminView({
         </div>
       </div>
 
+      {/* Optional SQL setup notice if new confirmation migration isn't run yet */}
+      {isSupabaseConfigured && !availability.schemaReady && (
+        <div className="rounded-xl bg-[#fef6dc] border border-[#f2dca0] px-4 py-2.5 text-xs text-[#7a5406]">
+          <strong>One-time database step:</strong> Run{' '}
+          <code className="bg-white/70 px-1.5 py-0.5 rounded font-mono">
+            supabase/migrations/20261227163000_booking_confirmation_and_availability.sql
+          </code>{' '}
+          in Supabase SQL Editor to enable live booking approval &amp; blocked dates.
+        </div>
+      )}
+
+      {actionError && (
+        <div className="rounded-xl bg-[#fdeceb] border border-[#f4c7c4] px-4 py-2.5 text-xs text-[#9b2c2c]">
+          {actionError}
+        </div>
+      )}
+
+      {/* Pending Confirmation Queue */}
+      {pendingConfirmations.length > 0 && (
+        <div className="bg-[#fef9e7] border border-[#f3dfa2] rounded-2xl p-4 shadow-xs space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-bold text-[#7a5406]">
+              <Clock3 className="w-4 h-4 shrink-0" />
+              <span>
+                Waiting for your confirmation ({pendingConfirmations.length})
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setTab('calendar')}
+              className="text-xs font-bold text-[#6d4674] hover:underline cursor-pointer"
+            >
+              Check Calendar →
+            </button>
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
+            {pendingConfirmations.map((b) => (
+              <div
+                key={b.id}
+                className="bg-white rounded-xl border border-[#eed999] px-3.5 py-3 flex flex-wrap items-center justify-between gap-2.5"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-[#2b1f2d]">
+                    {b.front_name || b.client_name}{' '}
+                    <span className="font-normal text-[#7c6a80]">
+                      · {b.order_code}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-[#756478] mt-0.5">
+                    {b.client_name} · {EVENT_CATALOG[b.event_type].shortLabel} ·{' '}
+                    Requested: <strong>{formatDate(b.event_date)}</strong>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleQuickApproval(b.id, 'confirmed')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#246e38] hover:bg-[#1e5c2f] text-white text-[11px] font-bold cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    Confirm
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleQuickApproval(b.id, 'declined')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#fdeceb] hover:bg-[#fbd7d4] text-[#9b2c2c] text-[11px] font-semibold cursor-pointer"
+                    title="Mark date unavailable"
+                  >
+                    <Ban className="w-3.5 h-3.5" />
+                    Unavailable
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenBooking(b)}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#f2ebf4] hover:bg-[#e5d8ea] text-[#362038] text-[11px] font-semibold cursor-pointer"
+                  >
+                    View
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Sub-navigation + Actions */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="inline-flex bg-[#f1ebf3] p-1 rounded-xl gap-1">
@@ -168,6 +306,11 @@ export function AdminView({
               >
                 <Icon className="w-4 h-4" />
                 {item.label}
+                {item.id === 'calendar' && pendingConfirmations.length > 0 && (
+                  <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-[#fef0be] text-[#8a610a]">
+                    {pendingConfirmations.length}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -210,6 +353,19 @@ export function AdminView({
                 className="w-full rounded-xl border border-[#ded3e2] bg-white pl-9 pr-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#6d4674]/30"
               />
             </div>
+
+            <select
+              value={approvalFilter}
+              onChange={(e) =>
+                setApprovalFilter(e.target.value as 'all' | BookingApproval)
+              }
+              className="rounded-xl border border-[#ded3e2] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#4e3c52]"
+            >
+              <option value="all">Approval: All</option>
+              <option value="pending">Pending Approval</option>
+              <option value="confirmed">Confirmed</option>
+              <option value="declined">Unavailable</option>
+            </select>
 
             <select
               value={serviceFilter}
@@ -306,8 +462,13 @@ export function AdminView({
                           <div className="font-bold text-[#2b1f2d] text-xs">
                             {b.client_name}
                           </div>
-                          <div className="text-[10px] text-[#7c6a80] whitespace-nowrap">
-                            {b.order_code}
+                          <div className="flex items-center gap-1.5 mt-0.5 whitespace-nowrap">
+                            <span className="text-[10px] text-[#7c6a80]">
+                              {b.order_code}
+                            </span>
+                            {b.booking_status !== 'confirmed' && (
+                              <BookingStatusBadge status={b.booking_status} />
+                            )}
                           </div>
                         </td>
                         <td className="py-2 px-1.5 text-[#5b4860] whitespace-nowrap">
@@ -428,7 +589,14 @@ export function AdminView({
 
       {/* CALENDAR TAB */}
       {tab === 'calendar' && (
-        <CalendarTab bookings={bookings} onOpenBooking={onOpenBooking} />
+        <CalendarTab
+          bookings={bookings}
+          availability={availability}
+          onOpenBooking={onOpenBooking}
+          onUpdateBooking={onUpdateBooking}
+          onBlockDate={onBlockDate}
+          onUnblockDate={onUnblockDate}
+        />
       )}
 
       {/* SETTINGS TAB */}

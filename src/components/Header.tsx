@@ -36,9 +36,14 @@ export function Header({
     role !== 'client' &&
     staffSession !== null &&
     (role === 'employee' || staffSession.role === 'admin');
+  const pendingConfirmations = bookings.filter(
+    (b) => b.booking_status === 'pending',
+  );
   const pendingForms = bookings.filter((b) => !b.form_completed);
   const unpaidOrders = bookings.filter((b) => !b.paid);
-  const alertCount = canSeeStaffAlerts ? pendingForms.length + unpaidOrders.length : 0;
+  const alertCount = canSeeStaffAlerts
+    ? pendingConfirmations.length + pendingForms.length + unpaidOrders.length
+    : 0;
   const currentInitial = ROLE_OPTIONS.find((r) => r.id === role)?.initial ?? 'C';
   const recentBookings = bookings.slice(0, 5);
 
@@ -179,6 +184,11 @@ export function Header({
                                 {b.order_code} · {b.front_name || b.client_name}
                               </div>
                               <div className="text-[11px] text-[#756478] mt-0.5">
+                                {b.booking_status === 'pending' && (
+                                  <span className="font-bold text-[#9a6b0a]">
+                                    Needs confirmation ·{' '}
+                                  </span>
+                                )}
                                 {EVENT_CATALOG[b.event_type]?.shortLabel} ·{' '}
                                 {b.form_completed ? 'Form submitted' : 'Waiting for form'} ·{' '}
                                 {formatDate(b.booked_date)}

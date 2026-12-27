@@ -262,6 +262,7 @@ export const DEFAULT_SETTINGS: StudioSettings = {
   contact_note:
     'Send your Order ID to our Facebook Page or Messenger to confirm payment and start production.',
   commission_rate: 40,
+  max_bookings_per_day: 3,
   editors: ['Shayra', 'Milky'],
   platforms: ['FB Page', 'TikTok', 'Instagram', 'Messenger', 'Referral', 'Other'],
   package_prices: {

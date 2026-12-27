@@ -13,6 +13,7 @@ export function SettingsTab({ settings, onSave }: SettingsTabProps) {
   const [subtitle, setSubtitle] = useState(settings.studio_subtitle);
   const [contactNote, setContactNote] = useState(settings.contact_note);
   const [commissionRate, setCommissionRate] = useState(String(settings.commission_rate));
+  const [maxPerDay, setMaxPerDay] = useState(String(settings.max_bookings_per_day ?? 3));
   const [editors, setEditors] = useState<string[]>(settings.editors);
   const [newEditor, setNewEditor] = useState('');
   const [platforms, setPlatforms] = useState<string[]>(settings.platforms);
@@ -27,6 +28,7 @@ export function SettingsTab({ settings, onSave }: SettingsTabProps) {
     setSubtitle(settings.studio_subtitle);
     setContactNote(settings.contact_note);
     setCommissionRate(String(settings.commission_rate));
+    setMaxPerDay(String(settings.max_bookings_per_day ?? 3));
     setEditors(settings.editors);
     setPlatforms(settings.platforms);
     setPackagePrices(settings.package_prices);
@@ -55,6 +57,7 @@ export function SettingsTab({ settings, onSave }: SettingsTabProps) {
         studio_subtitle: subtitle.trim() || 'STUDIOMANAGER',
         contact_note: contactNote.trim(),
         commission_rate: Math.max(0, Math.min(100, Number(commissionRate) || 0)),
+        max_bookings_per_day: Math.max(1, Math.min(20, Math.round(Number(maxPerDay) || 3))),
         editors,
         platforms,
         package_prices: packagePrices,
@@ -115,6 +118,22 @@ export function SettingsTab({ settings, onSave }: SettingsTabProps) {
               onChange={(e) => setCommissionRate(e.target.value)}
               className="w-36 rounded-xl border border-[#ded3e2] px-3 py-2 text-sm"
             />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-[#4e3c52] mb-1">
+              Max bookings per day
+            </label>
+            <input
+              type="number"
+              min="1"
+              max="20"
+              value={maxPerDay}
+              onChange={(e) => setMaxPerDay(e.target.value)}
+              className="w-36 rounded-xl border border-[#ded3e2] px-3 py-2 text-sm"
+            />
+            <p className="text-[11px] text-[#847287] mt-1">
+              Dates show as Full on the client calendar once this limit is reached.
+            </p>
           </div>
         </div>
       </div>

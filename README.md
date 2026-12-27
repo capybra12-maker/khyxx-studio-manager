@@ -22,10 +22,10 @@ npm run dev
 
 ## Database & Storage Setup (Supabase)
 
-Run the migration file in [`supabase/migrations/20261227000000_init_studio_manager.sql`](./supabase/migrations/20261227000000_init_studio_manager.sql) on your Supabase project. It creates:
-- `public.studio_settings` (prices, add-ons, editors, platforms, commission %)
-- `public.bookings` (orders, auto-generated `KD-YYYY-0001` Order ID, form JSON, reference files)
-- Storage bucket `order-references` (max 6 MB, JPG/PNG/WEBP/GIF/PDF)
+- Run the database migrations in order in Supabase SQL Editor:
+  1. [`supabase/migrations/20261227000000_init_studio_manager.sql`](./supabase/migrations/20261227000000_init_studio_manager.sql)
+  2. [`supabase/migrations/20261227154600_add_staff_auth_rls.sql`](./supabase/migrations/20261227154600_add_staff_auth_rls.sql)
+  3. [`supabase/migrations/20261227163000_booking_confirmation_and_availability.sql`](./supabase/migrations/20261227163000_booking_confirmation_and_availability.sql) — adds Admin booking confirmation (`pending`/`confirmed`/`declined`), `blocked_dates`, `max_bookings_per_day`, and the public availability calendar RPC.
 
 ## Hosting a Shareable Link (Vercel / Netlify)
 

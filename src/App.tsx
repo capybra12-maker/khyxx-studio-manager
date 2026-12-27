@@ -4,21 +4,25 @@ import type {
   AppRole,
   Booking,
   BookingUpdateInput,
+  CalendarAvailability,
   NewBookingInput,
   StaffSession,
   StudioSettings,
 } from './types';
 import { DEFAULT_SETTINGS } from './lib/catalog';
 import {
+  blockStudioDate,
   createBooking,
   createClientBooking,
   deleteBooking,
+  fetchAvailability,
   fetchBookings,
   fetchCurrentStaffSession,
   fetchSettings,
   saveSettings,
   signInStaff,
   signOutStaff,
+  unblockStudioDate,
   updateBooking,
 } from './lib/api';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
@@ -29,11 +33,20 @@ import { AdminView } from './components/AdminView';
 import { OrderDetailDrawer } from './components/OrderDetailDrawer';
 import { StaffAuthGate } from './components/StaffAuthGate';
 
+const EMPTY_AVAILABILITY: CalendarAvailability = {
+  max_per_day: 3,
+  blocked_dates: [],
+  counts: {},
+  schemaReady: true,
+};
+
 export default function App() {
   const [role, setRole] = useState<AppRole>('client');
   const [staffSession, setStaffSession] = useState<StaffSession | null>(null);
   const [authReady, setAuthReady] = useState(!isSupabaseConfigured);
   const [settings, setSettings] = useState<StudioSettings>(DEFAULT_SETTINGS);
+  const [availability, setAvailability] =
+    useState<CalendarAvailability>(EMPTY_AVAILABILITY);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -52,6 +65,15 @@ export default function App() {
     }
   }, []);
 
+  const loadAvailability = useCallback(async () => {
+    try {
+      const avail = await fetchAvailability();
+      setAvailability(avail);
+    } catch {
+      // Keep previous availability quietly if network hiccups
+    }
+  }, []);
+
   const loadBookings = useCallback(async () => {
     try {
       const b = await fetchBookings();
@@ -65,12 +87,12 @@ export default function App() {
     }
   }, []);
 
-  // Initial load: settings are public; bookings only load for authorized staff (or Demo Mode)
+  // Initial load: settings & availability are public; bookings only load for authorized staff (or Demo Mode)
   useEffect(() => {
     let active = true;
     const init = async () => {
       setError(null);
-      await loadSettings();
+      await Promise.all([loadSettings(), loadAvailability()]);
       if (isSupabaseConfigured && supabase) {
         const session = await fetchCurrentStaffSession();
         if (!active) return;
@@ -90,7 +112,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [loadSettings, loadBookings]);
+  }, [loadSettings, loadAvailability, loadBookings]);
 
   // Keep auth state synced across tabs
   useEffect(() => {
@@ -110,16 +132,26 @@ export default function App() {
     return () => sub.subscription.unsubscribe();
   }, [loadBookings]);
 
-  // Realtime updates (settings always; bookings ONLY when signed in as staff)
+  // Realtime updates (settings & blocked dates always; bookings ONLY when signed in as staff)
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return;
-    const channel = supabase.channel('khyxx-studio-changes').on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'studio_settings' },
-      () => {
-        void loadSettings();
-      },
-    );
+    const channel = supabase
+      .channel('khyxx-studio-changes')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'studio_settings' },
+        () => {
+          void loadSettings();
+          void loadAvailability();
+        },
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'blocked_dates' },
+        () => {
+          void loadAvailability();
+        },
+      );
 
     if (staffSession) {
       channel.on(
@@ -127,6 +159,7 @@ export default function App() {
         { event: '*', schema: 'public', table: 'bookings' },
         () => {
           void loadBookings();
+          void loadAvailability();
         },
       );
     }
@@ -135,13 +168,13 @@ export default function App() {
     return () => {
       void supabase?.removeChannel(channel);
     };
-  }, [staffSession, loadSettings, loadBookings]);
+  }, [staffSession, loadSettings, loadAvailability, loadBookings]);
 
   const handleSignIn = async (email: string, password: string) => {
     const session = await signInStaff(email, password);
     setStaffSession(session);
     setError(null);
-    await loadBookings();
+    await Promise.all([loadBookings(), loadAvailability()]);
   };
 
   const handleSignOut = async () => {
@@ -159,6 +192,7 @@ export default function App() {
     if (!isSupabaseConfigured || staffSession) {
       setBookings((prev) => [created, ...prev.filter((x) => x.id !== created.id)]);
     }
+    await loadAvailability();
     return created;
   };
 
@@ -167,6 +201,7 @@ export default function App() {
   ): Promise<Booking> => {
     const created = await createBooking(input);
     setBookings((prev) => [created, ...prev.filter((x) => x.id !== created.id)]);
+    await loadAvailability();
     return created;
   };
 
@@ -177,6 +212,7 @@ export default function App() {
     const updated = await updateBooking(id, patch);
     setBookings((prev) => prev.map((b) => (b.id === id ? updated : b)));
     setSelectedBooking((cur) => (cur && cur.id === id ? updated : cur));
+    await loadAvailability();
     return updated;
   };
 
@@ -184,6 +220,17 @@ export default function App() {
     await deleteBooking(id);
     setBookings((prev) => prev.filter((b) => b.id !== id));
     setSelectedBooking((cur) => (cur && cur.id === id ? null : cur));
+    await loadAvailability();
+  };
+
+  const handleBlockDate = async (dateStr: string, reason: string) => {
+    await blockStudioDate(dateStr, reason);
+    await loadAvailability();
+  };
+
+  const handleUnblockDate = async (dateStr: string) => {
+    await unblockStudioDate(dateStr);
+    await loadAvailability();
   };
 
   const handleSaveSettings = async (
@@ -191,6 +238,7 @@ export default function App() {
   ) => {
     const updated = await saveSettings(next);
     setSettings(updated);
+    await loadAvailability();
   };
 
   const employeeUnlocked = !isSupabaseConfigured || staffSession !== null;
@@ -220,6 +268,7 @@ export default function App() {
               onClick={() => {
                 setError(null);
                 void loadSettings();
+                void loadAvailability();
                 if (staffSession || !isSupabaseConfigured) void loadBookings();
               }}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-[#f0b9b6] text-xs font-semibold cursor-pointer shrink-0"
@@ -240,6 +289,7 @@ export default function App() {
         ) : role === 'client' ? (
           <ClientView
             settings={settings}
+            availability={availability}
             onCreateBooking={handleCreateClientBooking}
           />
         ) : role === 'employee' ? (
@@ -265,10 +315,13 @@ export default function App() {
           <AdminView
             bookings={bookings}
             settings={settings}
+            availability={availability}
             onCreateBooking={handleCreateStaffBooking}
             onUpdateBooking={async (id, patch) => {
               await handleUpdateBooking(id, patch);
             }}
+            onBlockDate={handleBlockDate}
+            onUnblockDate={handleUnblockDate}
             onOpenBooking={(b) => setSelectedBooking(b)}
             onSaveSettings={handleSaveSettings}
           />
