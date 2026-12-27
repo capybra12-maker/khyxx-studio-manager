@@ -26,6 +26,7 @@ npm run dev
   1. [`supabase/migrations/20261227000000_init_studio_manager.sql`](./supabase/migrations/20261227000000_init_studio_manager.sql)
   2. [`supabase/migrations/20261227154600_add_staff_auth_rls.sql`](./supabase/migrations/20261227154600_add_staff_auth_rls.sql)
   3. [`supabase/migrations/20261227163000_booking_confirmation_and_availability.sql`](./supabase/migrations/20261227163000_booking_confirmation_and_availability.sql) — adds Admin booking confirmation (`pending`/`confirmed`/`declined`), `blocked_dates`, `max_bookings_per_day`, and the public availability calendar RPC.
+  4. [`supabase/migrations/20261227164500_employee_assignment_confirmation.sql`](./supabase/migrations/20261227164500_employee_assignment_confirmation.sql) — adds per-employee private RLS (`assigned_editor = display_name`), personal greeting name support, and Accept / Decline project assignment confirmation.
 
 ## Hosting a Shareable Link (Vercel / Netlify)
 

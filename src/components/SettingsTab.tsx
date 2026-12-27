@@ -142,6 +142,11 @@ export function SettingsTab({ settings, onSave }: SettingsTabProps) {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="bg-white rounded-2xl border border-[#ebe4ed] p-5 shadow-xs space-y-3">
           <h3 className="text-base font-bold text-[#2b1f2d]">Editors</h3>
+          <p className="text-[11px] text-[#756478]">
+            To give each editor their own private login, create their Supabase Auth
+            user and set their <code>staff_roles.display_name</code> to match their
+            name here (e.g. <strong>Shayra</strong>, <strong>Milky</strong>).
+          </p>
           <div className="flex flex-wrap gap-1.5">
             {editors.map((ed) => (
               <span

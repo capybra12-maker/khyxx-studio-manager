@@ -26,6 +26,7 @@ import {
 } from '../lib/catalog';
 import { formatBytes, formatDate, formatPHP } from '../lib/format';
 import {
+  AssignmentStatusBadge,
   BookingStatusBadge,
   EventBadge,
   FormStatusBadge,
@@ -138,12 +139,23 @@ export function OrderDetailDrawer({
   const handleSave = async () => {
     setSaving(true);
     try {
+      const editorChanged =
+        isAdmin &&
+        editor.trim().toLowerCase() !==
+          booking.assigned_editor.trim().toLowerCase();
       await onUpdate(booking.id, {
         status,
-        assigned_editor: editor,
         staff_notes: notes,
         ...(isAdmin
           ? {
+              assigned_editor: editor,
+              ...(editorChanged
+                ? {
+                    assignment_status: 'pending' as const,
+                    assignment_note: '',
+                    assignment_responded_at: null,
+                  }
+                : {}),
               paid,
               amount_due: Number(amountDue) || 0,
               amount_paid: Number(amountPaid) || 0,
@@ -311,18 +323,44 @@ export function OrderDetailDrawer({
                 <label className="block text-xs font-semibold text-[#4e3c52] mb-1">
                   Assigned editor
                 </label>
-                <select
-                  value={editor}
-                  onChange={(e) => setEditor(e.target.value)}
-                  className="w-full rounded-xl border border-[#ded3e2] px-3 py-2 text-sm bg-white"
-                >
-                  <option value="">Unassigned</option>
-                  {settings.editors.map((ed) => (
-                    <option key={ed} value={ed}>
-                      {ed}
-                    </option>
-                  ))}
-                </select>
+                {isAdmin ? (
+                  <div className="space-y-1">
+                    <select
+                      value={editor}
+                      onChange={(e) => setEditor(e.target.value)}
+                      className="w-full rounded-xl border border-[#ded3e2] px-3 py-2 text-sm bg-white"
+                    >
+                      <option value="">Unassigned</option>
+                      {settings.editors.map((ed) => (
+                        <option key={ed} value={ed}>
+                          {ed}
+                        </option>
+                      ))}
+                    </select>
+                    {booking.assigned_editor && (
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#756478]">
+                        <AssignmentStatusBadge status={booking.assignment_status} />
+                        {booking.assignment_note && (
+                          <span>&ldquo;{booking.assignment_note}&rdquo;</span>
+                        )}
+                      </div>
+                    )}
+                    {editor.trim().toLowerCase() !==
+                      booking.assigned_editor.trim().toLowerCase() &&
+                      editor.trim() !== '' && (
+                        <div className="text-[11px] text-[#8a610a]">
+                          Saving will ask {editor} to accept this project.
+                        </div>
+                      )}
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-[#ebe4ed] bg-[#faf7fb] px-3 py-2 text-sm font-semibold text-[#362038] flex items-center justify-between gap-2">
+                    <span>{booking.assigned_editor || 'Unassigned'}</span>
+                    {booking.assigned_editor && (
+                      <AssignmentStatusBadge status={booking.assignment_status} />
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 

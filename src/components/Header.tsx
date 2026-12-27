@@ -36,16 +36,42 @@ export function Header({
     role !== 'client' &&
     staffSession !== null &&
     (role === 'employee' || staffSession.role === 'admin');
-  const pendingConfirmations = bookings.filter(
-    (b) => b.booking_status === 'pending',
+  const isEmployeeOnly = staffSession?.role === 'employee';
+  const myBookings = isEmployeeOnly
+    ? bookings.filter(
+        (b) =>
+          b.assigned_editor.trim().toLowerCase() ===
+          (staffSession?.displayName ?? '').trim().toLowerCase(),
+      )
+    : bookings;
+
+  const pendingConfirmations = isEmployeeOnly
+    ? []
+    : myBookings.filter((b) => b.booking_status === 'pending');
+  const pendingAssignments = myBookings.filter(
+    (b) => b.assigned_editor.trim() !== '' && b.assignment_status === 'pending',
   );
-  const pendingForms = bookings.filter((b) => !b.form_completed);
-  const unpaidOrders = bookings.filter((b) => !b.paid);
+  const declinedAssignments = isEmployeeOnly
+    ? []
+    : myBookings.filter(
+        (b) =>
+          b.assigned_editor.trim() !== '' && b.assignment_status === 'declined',
+      );
+  const pendingForms = isEmployeeOnly
+    ? []
+    : myBookings.filter((b) => !b.form_completed);
+  const unpaidOrders = isEmployeeOnly ? [] : myBookings.filter((b) => !b.paid);
+
   const alertCount = canSeeStaffAlerts
-    ? pendingConfirmations.length + pendingForms.length + unpaidOrders.length
+    ? isEmployeeOnly
+      ? pendingAssignments.length
+      : pendingConfirmations.length +
+        declinedAssignments.length +
+        pendingForms.length +
+        unpaidOrders.length
     : 0;
   const currentInitial = ROLE_OPTIONS.find((r) => r.id === role)?.initial ?? 'C';
-  const recentBookings = bookings.slice(0, 5);
+  const recentBookings = myBookings.slice(0, 5);
 
   return (
     <header className="sticky top-0 z-30 bg-[#fbf9f7]/90 backdrop-blur-md border-b border-[#ebe4ed]">
@@ -79,15 +105,20 @@ export function Header({
 
           <div className="flex items-center gap-2">
             {staffSession && (
-              <button
-                type="button"
-                onClick={onSignOut}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white border border-[#dfd3e3] text-[#5c4362] hover:bg-[#f4ecf7] cursor-pointer"
-                title={`Signed in as ${staffSession.email} (${staffSession.role})`}
-              >
-                <LogOut className="w-3 h-3" />
-                <span className="hidden sm:inline">Sign out</span>
-              </button>
+              <>
+                <span className="hidden md:inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#f1e9f4] text-[#4d2f52]">
+                  Hi, {staffSession.displayName || staffSession.email}
+                </span>
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white border border-[#dfd3e3] text-[#5c4362] hover:bg-[#f4ecf7] cursor-pointer"
+                  title={`Signed in as ${staffSession.email} (${staffSession.role})`}
+                >
+                  <LogOut className="w-3 h-3" />
+                  <span className="hidden sm:inline">Sign out</span>
+                </button>
+              </>
             )}
 
             <span
@@ -184,7 +215,20 @@ export function Header({
                                 {b.order_code} · {b.front_name || b.client_name}
                               </div>
                               <div className="text-[11px] text-[#756478] mt-0.5">
-                                {b.booking_status === 'pending' && (
+                                {b.assigned_editor &&
+                                  b.assignment_status === 'pending' && (
+                                    <span className="font-bold text-[#9a6b0a]">
+                                      Awaiting reply ·{' '}
+                                    </span>
+                                  )}
+                                {!isEmployeeOnly &&
+                                  b.assigned_editor &&
+                                  b.assignment_status === 'declined' && (
+                                    <span className="font-bold text-[#9b2c2c]">
+                                      Declined ·{' '}
+                                    </span>
+                                  )}
+                                {!isEmployeeOnly && b.booking_status === 'pending' && (
                                   <span className="font-bold text-[#9a6b0a]">
                                     Needs confirmation ·{' '}
                                   </span>

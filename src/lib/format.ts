@@ -1,6 +1,13 @@
 import type { Booking, WorkStatus } from '../types';
 import { EVENT_CATALOG, SERVICE_CATALOG } from './catalog';
 
+export function greetingForNow(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good morning';
+  if (hour < 18) return 'Good afternoon';
+  return 'Good evening';
+}
+
 export function formatPHP(amount: number): string {
   const safe = Number.isFinite(amount) ? amount : 0;
   return new Intl.NumberFormat('en-PH', {
@@ -101,6 +108,7 @@ export function exportBookingsCSV(bookings: Booking[], commissionRate: number): 
     'Amount Paid',
     `${commissionRate}% Share`,
     'Assigned Editor',
+    'Editor Response',
     'Staff Notes',
   ];
 
@@ -137,6 +145,13 @@ export function exportBookingsCSV(bookings: Booking[], commissionRate: number): 
       b.amount_paid,
       share,
       b.assigned_editor,
+      b.assigned_editor
+        ? b.assignment_status === 'accepted'
+          ? 'Accepted'
+          : b.assignment_status === 'declined'
+            ? 'Declined'
+            : 'Pending'
+        : '',
       b.staff_notes,
     ]
       .map(escape)

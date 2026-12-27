@@ -1,4 +1,5 @@
 import type {
+  AssignmentStatus,
   BlockedDate,
   Booking,
   BookingApproval,
@@ -65,6 +66,9 @@ function getDemoBookings(): Booking[] {
       paid: true,
       amount_paid: 1159,
       assigned_editor: 'Shayra',
+      assignment_status: 'pending',
+      assignment_note: '',
+      assignment_responded_at: null,
       form_data: {
         grooms_full_name: 'Elijah Marco Santos',
         brides_full_name: 'Sophia Claire Reyes',
@@ -106,6 +110,9 @@ function getDemoBookings(): Booking[] {
       paid: true,
       amount_paid: 1599,
       assigned_editor: 'Milky',
+      assignment_status: 'accepted',
+      assignment_note: '',
+      assignment_responded_at: now,
       form_data: {
         full_name: 'Chloe Mae Navarro',
         preferred_name_format: 'Chloe Mae',
@@ -141,6 +148,9 @@ function getDemoBookings(): Booking[] {
       paid: false,
       amount_paid: 0,
       assigned_editor: '',
+      assignment_status: 'pending',
+      assignment_note: '',
+      assignment_responded_at: null,
       form_data: {},
       reference_files: [],
       staff_notes: 'Waiting for client to finish the order form.',
@@ -221,6 +231,9 @@ function normalizeBooking(row: Record<string, unknown>): Booking {
   const rawApproval = String(row.booking_status ?? 'confirmed');
   const booking_status: BookingApproval =
     rawApproval === 'pending' || rawApproval === 'declined' ? rawApproval : 'confirmed';
+  const rawAssign = String(row.assignment_status ?? 'accepted');
+  const assignment_status: AssignmentStatus =
+    rawAssign === 'pending' || rawAssign === 'declined' ? rawAssign : 'accepted';
   return {
     id: Number(row.id),
     order_code: String(row.order_code ?? ''),
@@ -245,6 +258,11 @@ function normalizeBooking(row: Record<string, unknown>): Booking {
     paid: Boolean(row.paid),
     amount_paid: Number(row.amount_paid ?? 0),
     assigned_editor: String(row.assigned_editor ?? ''),
+    assignment_status,
+    assignment_note: String(row.assignment_note ?? ''),
+    assignment_responded_at: row.assignment_responded_at
+      ? String(row.assignment_responded_at)
+      : null,
     form_data:
       row.form_data && typeof row.form_data === 'object'
         ? (row.form_data as Record<string, string>)
@@ -625,6 +643,9 @@ export async function createBooking(input: NewBookingInput): Promise<Booking> {
       paid: Boolean(input.paid),
       amount_paid: Number(input.amount_paid ?? 0),
       assigned_editor: input.assigned_editor ?? '',
+      assignment_status: 'pending',
+      assignment_note: '',
+      assignment_responded_at: null,
       form_data: {},
       reference_files: [],
       staff_notes: input.staff_notes ?? '',
@@ -687,9 +708,21 @@ export async function updateBooking(
     const list = readLocalBookings();
     const idx = list.findIndex((b) => b.id === id);
     if (idx === -1) throw new Error('Booking not found.');
+    const prev = list[idx];
+    const editorChanged =
+      updates.assigned_editor !== undefined &&
+      updates.assigned_editor.trim().toLowerCase() !==
+        prev.assigned_editor.trim().toLowerCase();
     const updated: Booking = {
-      ...list[idx],
+      ...prev,
       ...updates,
+      ...(editorChanged && updates.assignment_status === undefined
+        ? {
+            assignment_status: 'pending' as AssignmentStatus,
+            assignment_note: '',
+            assignment_responded_at: null,
+          }
+        : {}),
       updated_at: new Date().toISOString(),
     };
     const next = [...list];
@@ -698,20 +731,39 @@ export async function updateBooking(
     return updated;
   }
 
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from('bookings')
     .update(updates)
     .eq('id', id)
     .select('*')
     .single();
-  if (error) {
-    if (isMissingSchemaError(error)) {
+  if (error && isMissingSchemaError(error)) {
+    const fallbackUpdates: Record<string, unknown> = { ...updates };
+    const hadAssignment =
+      'assignment_status' in fallbackUpdates ||
+      'assignment_note' in fallbackUpdates ||
+      'assignment_responded_at' in fallbackUpdates;
+    delete fallbackUpdates.assignment_status;
+    delete fallbackUpdates.assignment_note;
+    delete fallbackUpdates.assignment_responded_at;
+    const isAssignmentOnly = Object.keys(fallbackUpdates).length === 0;
+    if (!isAssignmentOnly && hadAssignment) {
+      const retry = await supabase
+        .from('bookings')
+        .update(fallbackUpdates)
+        .eq('id', id)
+        .select('*')
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
+    if (error && isMissingSchemaError(error)) {
       throw new Error(
-        'Please run the new booking confirmation SQL migration in Supabase SQL Editor first.',
+        'Please run the latest SQL migration files in Supabase SQL Editor first to enable confirmation features.',
       );
     }
-    throw error;
   }
+  if (error) throw error;
   return normalizeBooking(data as Record<string, unknown>);
 }
 

@@ -21,6 +21,8 @@ export type WorkStatus = 'not_started' | 'in_progress' | 'completed';
 
 export type BookingApproval = 'pending' | 'confirmed' | 'declined';
 
+export type AssignmentStatus = 'pending' | 'accepted' | 'declined';
+
 export interface BlockedDate {
   blocked_date: string;
   reason: string;
@@ -82,6 +84,9 @@ export interface Booking {
   paid: boolean;
   amount_paid: number;
   assigned_editor: string;
+  assignment_status: AssignmentStatus;
+  assignment_note: string;
+  assignment_responded_at: string | null;
   form_data: Record<string, string>;
   reference_files: ReferenceFile[];
   staff_notes: string;

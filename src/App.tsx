@@ -297,6 +297,7 @@ export default function App() {
             <EmployeeView
               bookings={bookings}
               settings={settings}
+              staffSession={staffSession}
               onUpdateBooking={async (id, patch) => {
                 await handleUpdateBooking(id, patch);
               }}

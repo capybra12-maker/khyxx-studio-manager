@@ -31,6 +31,7 @@ import {
 } from '../lib/format';
 import { isSupabaseConfigured } from '../lib/supabase';
 import {
+  AssignmentStatusBadge,
   BookingStatusBadge,
   FormStatusBadge,
   PlatformPill,
@@ -81,6 +82,15 @@ export function AdminView({
 
   const pendingConfirmations = useMemo(
     () => bookings.filter((b) => b.booking_status === 'pending'),
+    [bookings],
+  );
+
+  const declinedAssignments = useMemo(
+    () =>
+      bookings.filter(
+        (b) =>
+          b.assigned_editor.trim() !== '' && b.assignment_status === 'declined',
+      ),
     [bookings],
   );
 
@@ -201,12 +211,61 @@ export function AdminView({
 
       {/* Optional SQL setup notice if new confirmation migration isn't run yet */}
       {isSupabaseConfigured && !availability.schemaReady && (
-        <div className="rounded-xl bg-[#fef6dc] border border-[#f2dca0] px-4 py-2.5 text-xs text-[#7a5406]">
-          <strong>One-time database step:</strong> Run{' '}
-          <code className="bg-white/70 px-1.5 py-0.5 rounded font-mono">
-            supabase/migrations/20261227163000_booking_confirmation_and_availability.sql
-          </code>{' '}
-          in Supabase SQL Editor to enable live booking approval &amp; blocked dates.
+        <div className="rounded-xl bg-[#fef6dc] border border-[#f2dca0] px-4 py-2.5 text-xs text-[#7a5406] space-y-1">
+          <div>
+            <strong>One-time database step:</strong> Run these 2 SQL files in
+            order inside Supabase SQL Editor to enable booking approval, blocked
+            dates, and employee Accept/Decline confirmations:
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <code className="bg-white/75 px-1.5 py-0.5 rounded font-mono text-[11px]">
+              20261227163000_booking_confirmation_and_availability.sql
+            </code>
+            <code className="bg-white/75 px-1.5 py-0.5 rounded font-mono text-[11px]">
+              20261227164500_employee_assignment_confirmation.sql
+            </code>
+          </div>
+        </div>
+      )}
+
+      {/* Declined Employee Assignments Alert */}
+      {declinedAssignments.length > 0 && (
+        <div className="bg-[#fdf1f0] border border-[#f4c7c4] rounded-2xl p-4 shadow-xs space-y-2.5">
+          <div className="flex items-center gap-2 text-sm font-bold text-[#9b2c2c]">
+            <Ban className="w-4 h-4 shrink-0" />
+            <span>
+              Editor declined assignment ({declinedAssignments.length}) — please
+              reassign
+            </span>
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-2">
+            {declinedAssignments.map((b) => (
+              <div
+                key={b.id}
+                className="bg-white rounded-xl border border-[#f2c8c5] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-[#2b1f2d]">
+                    {b.front_name || b.client_name}{' '}
+                    <span className="font-normal text-[#7c6a80]">
+                      · {b.order_code}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-[#9b2c2c]">
+                    Declined by <strong>{b.assigned_editor}</strong>
+                    {b.assignment_note ? ` — "${b.assignment_note}"` : ''}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onOpenBooking(b)}
+                  className="px-3 py-1.5 rounded-lg bg-[#6d4674] hover:bg-[#5a3960] text-white text-[11px] font-bold cursor-pointer"
+                >
+                  Reassign
+                </button>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -534,22 +593,35 @@ export function AdminView({
                           {share > 0 ? formatPHP(share) : '—'}
                         </td>
                         <td className="py-2 px-1.5 whitespace-nowrap">
-                          <select
-                            value={b.assigned_editor}
-                            onChange={(e) =>
-                              void onUpdateBooking(b.id, {
-                                assigned_editor: e.target.value,
-                              })
-                            }
-                            className="rounded-lg border border-[#dfd3e3] bg-white px-1.5 py-1 text-[11px] font-semibold text-[#362038]"
-                          >
-                            <option value="">Unassigned</option>
-                            {settings.editors.map((ed) => (
-                              <option key={ed} value={ed}>
-                                {ed}
-                              </option>
-                            ))}
-                          </select>
+                          <div className="flex flex-col items-start gap-1">
+                            <select
+                              value={b.assigned_editor}
+                              onChange={(e) => {
+                                const nextEditor = e.target.value;
+                                void onUpdateBooking(b.id, {
+                                  assigned_editor: nextEditor,
+                                  assignment_status: 'pending',
+                                  assignment_note: '',
+                                  assignment_responded_at: null,
+                                });
+                              }}
+                              className="rounded-lg border border-[#dfd3e3] bg-white px-1.5 py-1 text-[11px] font-semibold text-[#362038]"
+                            >
+                              <option value="">Unassigned</option>
+                              {settings.editors.map((ed) => (
+                                <option key={ed} value={ed}>
+                                  {ed}
+                                </option>
+                              ))}
+                            </select>
+                            {b.assigned_editor.trim() !== '' && (
+                              <span title={b.assignment_note || undefined}>
+                                <AssignmentStatusBadge
+                                  status={b.assignment_status}
+                                />
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="py-2 pl-1.5 pr-3 whitespace-nowrap sticky right-0 bg-white group-hover:bg-[#faf6fc] shadow-[-6px_0_10px_-6px_rgba(54,32,56,0.12)]">
                           <div className="flex items-center justify-end gap-1">
