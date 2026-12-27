@@ -5,15 +5,20 @@ import type {
   Booking,
   BookingUpdateInput,
   NewBookingInput,
+  StaffSession,
   StudioSettings,
 } from './types';
 import { DEFAULT_SETTINGS } from './lib/catalog';
 import {
   createBooking,
+  createClientBooking,
   deleteBooking,
   fetchBookings,
+  fetchCurrentStaffSession,
   fetchSettings,
   saveSettings,
+  signInStaff,
+  signOutStaff,
   updateBooking,
 } from './lib/api';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
@@ -22,63 +27,144 @@ import { ClientView } from './components/ClientView';
 import { EmployeeView } from './components/EmployeeView';
 import { AdminView } from './components/AdminView';
 import { OrderDetailDrawer } from './components/OrderDetailDrawer';
+import { StaffAuthGate } from './components/StaffAuthGate';
 
 export default function App() {
   const [role, setRole] = useState<AppRole>('client');
+  const [staffSession, setStaffSession] = useState<StaffSession | null>(null);
+  const [authReady, setAuthReady] = useState(!isSupabaseConfigured);
   const [settings, setSettings] = useState<StudioSettings>(DEFAULT_SETTINGS);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
 
-  const loadAll = useCallback(async () => {
-    setError(null);
+  const loadSettings = useCallback(async () => {
     try {
-      const [s, b] = await Promise.all([fetchSettings(), fetchBookings()]);
+      const s = await fetchSettings();
       setSettings(s);
-      setBookings(b);
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
           : 'Could not connect to the database. Please try refreshing.',
       );
-    } finally {
-      setLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
+  const loadBookings = useCallback(async () => {
+    try {
+      const b = await fetchBookings();
+      setBookings(b);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Could not load bookings. Please try signing in again.',
+      );
+    }
+  }, []);
 
-  // Keep Admin/Employee tracker updated live when connected to Supabase
+  // Initial load: settings are public; bookings only load for authorized staff (or Demo Mode)
+  useEffect(() => {
+    let active = true;
+    const init = async () => {
+      setError(null);
+      await loadSettings();
+      if (isSupabaseConfigured && supabase) {
+        const session = await fetchCurrentStaffSession();
+        if (!active) return;
+        setStaffSession(session);
+        setAuthReady(true);
+        if (session) {
+          await loadBookings();
+        } else {
+          setBookings([]);
+        }
+      } else {
+        await loadBookings();
+      }
+      if (active) setLoading(false);
+    };
+    void init();
+    return () => {
+      active = false;
+    };
+  }, [loadSettings, loadBookings]);
+
+  // Keep auth state synced across tabs
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return;
-    const channel = supabase
-      .channel('khyxx-studio-changes')
-      .on(
+    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') {
+        setStaffSession(null);
+        setBookings([]);
+        setSelectedBooking(null);
+      } else if (event === 'TOKEN_REFRESHED' || event === 'SIGNED_IN') {
+        void fetchCurrentStaffSession().then((session) => {
+          setStaffSession(session);
+          if (session) void loadBookings();
+        });
+      }
+    });
+    return () => sub.subscription.unsubscribe();
+  }, [loadBookings]);
+
+  // Realtime updates (settings always; bookings ONLY when signed in as staff)
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+    const channel = supabase.channel('khyxx-studio-changes').on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'studio_settings' },
+      () => {
+        void loadSettings();
+      },
+    );
+
+    if (staffSession) {
+      channel.on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'bookings' },
         () => {
-          void fetchBookings().then(setBookings).catch(() => {});
+          void loadBookings();
         },
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'studio_settings' },
-        () => {
-          void fetchSettings().then(setSettings).catch(() => {});
-        },
-      )
-      .subscribe();
+      );
+    }
 
+    channel.subscribe();
     return () => {
       void supabase?.removeChannel(channel);
     };
-  }, []);
+  }, [staffSession, loadSettings, loadBookings]);
 
-  const handleCreateBooking = async (input: NewBookingInput): Promise<Booking> => {
+  const handleSignIn = async (email: string, password: string) => {
+    const session = await signInStaff(email, password);
+    setStaffSession(session);
+    setError(null);
+    await loadBookings();
+  };
+
+  const handleSignOut = async () => {
+    await signOutStaff();
+    setStaffSession(null);
+    setBookings([]);
+    setSelectedBooking(null);
+    setRole('client');
+  };
+
+  const handleCreateClientBooking = async (
+    input: NewBookingInput,
+  ): Promise<Booking> => {
+    const created = await createClientBooking(input);
+    if (!isSupabaseConfigured || staffSession) {
+      setBookings((prev) => [created, ...prev.filter((x) => x.id !== created.id)]);
+    }
+    return created;
+  };
+
+  const handleCreateStaffBooking = async (
+    input: NewBookingInput,
+  ): Promise<Booking> => {
     const created = await createBooking(input);
     setBookings((prev) => [created, ...prev.filter((x) => x.id !== created.id)]);
     return created;
@@ -107,6 +193,9 @@ export default function App() {
     setSettings(updated);
   };
 
+  const employeeUnlocked = !isSupabaseConfigured || staffSession !== null;
+  const adminUnlocked = !isSupabaseConfigured || staffSession?.role === 'admin';
+
   return (
     <div className="min-h-screen flex flex-col bg-[#fbf9f7]">
       <Header
@@ -115,8 +204,10 @@ export default function App() {
           setRole(nextRole);
           setSelectedBooking(null);
         }}
+        staffSession={staffSession}
+        onSignOut={() => void handleSignOut()}
         settings={settings}
-        bookings={bookings}
+        bookings={employeeUnlocked ? bookings : []}
         onOpenBooking={(b) => setSelectedBooking(b)}
       />
 
@@ -126,7 +217,11 @@ export default function App() {
             <span>{error}</span>
             <button
               type="button"
-              onClick={() => void loadAll()}
+              onClick={() => {
+                setError(null);
+                void loadSettings();
+                if (staffSession || !isSupabaseConfigured) void loadBookings();
+              }}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-[#f0b9b6] text-xs font-semibold cursor-pointer shrink-0"
             >
               <RefreshCw className="w-3 h-3" />
@@ -137,7 +232,7 @@ export default function App() {
       )}
 
       <main className="flex-1">
-        {loading ? (
+        {loading || !authReady ? (
           <div className="flex flex-col items-center justify-center py-24 text-[#7c6a80] gap-2">
             <Loader2 className="w-6 h-6 animate-spin text-[#6d4674]" />
             <span className="text-sm font-medium">Loading StudioManager…</span>
@@ -145,28 +240,45 @@ export default function App() {
         ) : role === 'client' ? (
           <ClientView
             settings={settings}
-            onCreateBooking={handleCreateBooking}
-            onUpdateBooking={handleUpdateBooking}
+            onCreateBooking={handleCreateClientBooking}
           />
         ) : role === 'employee' ? (
-          <EmployeeView
-            bookings={bookings}
-            settings={settings}
-            onUpdateBooking={async (id, patch) => {
-              await handleUpdateBooking(id, patch);
-            }}
-            onOpenBooking={(b) => setSelectedBooking(b)}
-          />
-        ) : (
+          employeeUnlocked ? (
+            <EmployeeView
+              bookings={bookings}
+              settings={settings}
+              onUpdateBooking={async (id, patch) => {
+                await handleUpdateBooking(id, patch);
+              }}
+              onOpenBooking={(b) => setSelectedBooking(b)}
+            />
+          ) : (
+            <StaffAuthGate
+              requiredRole="employee"
+              session={staffSession}
+              onSignIn={handleSignIn}
+              onSignOut={handleSignOut}
+              onBackToClient={() => setRole('client')}
+            />
+          )
+        ) : adminUnlocked ? (
           <AdminView
             bookings={bookings}
             settings={settings}
-            onCreateBooking={handleCreateBooking}
+            onCreateBooking={handleCreateStaffBooking}
             onUpdateBooking={async (id, patch) => {
               await handleUpdateBooking(id, patch);
             }}
             onOpenBooking={(b) => setSelectedBooking(b)}
             onSaveSettings={handleSaveSettings}
+          />
+        ) : (
+          <StaffAuthGate
+            requiredRole="admin"
+            session={staffSession}
+            onSignIn={handleSignIn}
+            onSignOut={handleSignOut}
+            onBackToClient={() => setRole('client')}
           />
         )}
       </main>
@@ -178,12 +290,12 @@ export default function App() {
       <OrderDetailDrawer
         booking={selectedBooking}
         settings={settings}
-        isAdmin={role === 'admin'}
+        isAdmin={role === 'admin' && adminUnlocked}
         onClose={() => setSelectedBooking(null)}
         onUpdate={async (id, patch) => {
           await handleUpdateBooking(id, patch);
         }}
-        onDelete={role === 'admin' ? handleDeleteBooking : undefined}
+        onDelete={role === 'admin' && adminUnlocked ? handleDeleteBooking : undefined}
       />
     </div>
   );

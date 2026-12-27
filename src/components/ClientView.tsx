@@ -34,13 +34,13 @@ import {
   fetchBookingByOrderCode,
   getRecentOrderCode,
   setRecentOrderCode,
+  submitClientOrderForm,
 } from '../lib/api';
 import { OrderFormFields } from './OrderFormFields';
 
 interface ClientViewProps {
   settings: StudioSettings;
   onCreateBooking: (input: NewBookingInput) => Promise<Booking>;
-  onUpdateBooking: (id: number, patch: Partial<Booking>) => Promise<Booking>;
 }
 
 const EVENT_ICONS: Record<EventType, typeof Heart> = {
@@ -55,7 +55,6 @@ const EVENT_ICONS: Record<EventType, typeof Heart> = {
 export function ClientView({
   settings,
   onCreateBooking,
-  onUpdateBooking,
 }: ClientViewProps) {
   const [mode, setMode] = useState<'book' | 'track'>('book');
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -178,13 +177,13 @@ export function ClientView({
     setSavingForm(true);
     setFormBanner(null);
     try {
-      const updated = await onUpdateBooking(activeBooking.id, {
+      const updated = await submitClientOrderForm(activeBooking.order_code, {
         front_name: draftFrontName.trim(),
         event_date: draftEventDate,
         theme: draftTheme.trim(),
         form_data: draftFormData,
         reference_files: draftFiles,
-        form_completed: markCompleted ? true : activeBooking.form_completed,
+        mark_completed: markCompleted,
       });
       setActiveBooking(updated);
       setTrackedBooking(updated);

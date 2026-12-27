@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Bell, CheckCircle2, Clock3, FileText, X } from 'lucide-react';
-import type { AppRole, Booking, StudioSettings } from '../types';
+import { Bell, CheckCircle2, Clock3, FileText, Lock, LogOut, X } from 'lucide-react';
+import type { AppRole, Booking, StaffSession, StudioSettings } from '../types';
 import { EVENT_CATALOG } from '../lib/catalog';
 import { formatDate } from '../lib/format';
 import { isSupabaseConfigured } from '../lib/supabase';
@@ -8,6 +8,8 @@ import { isSupabaseConfigured } from '../lib/supabase';
 interface HeaderProps {
   role: AppRole;
   onRoleChange: (role: AppRole) => void;
+  staffSession: StaffSession | null;
+  onSignOut: () => void;
   settings: StudioSettings;
   bookings: Booking[];
   onOpenBooking?: (booking: Booking) => void;
@@ -22,15 +24,21 @@ const ROLE_OPTIONS: { id: AppRole; label: string; initial: string }[] = [
 export function Header({
   role,
   onRoleChange,
+  staffSession,
+  onSignOut,
   settings,
   bookings,
   onOpenBooking,
 }: HeaderProps) {
   const [bellOpen, setBellOpen] = useState(false);
 
+  const canSeeStaffAlerts =
+    role !== 'client' &&
+    staffSession !== null &&
+    (role === 'employee' || staffSession.role === 'admin');
   const pendingForms = bookings.filter((b) => !b.form_completed);
   const unpaidOrders = bookings.filter((b) => !b.paid);
-  const alertCount = role === 'client' ? 0 : pendingForms.length + unpaidOrders.length;
+  const alertCount = canSeeStaffAlerts ? pendingForms.length + unpaidOrders.length : 0;
   const currentInitial = ROLE_OPTIONS.find((r) => r.id === role)?.initial ?? 'C';
   const recentBookings = bookings.slice(0, 5);
 
@@ -42,42 +50,61 @@ export function Header({
           <div className="inline-flex items-center bg-[#efeaf1] p-1 rounded-xl gap-0.5">
             {ROLE_OPTIONS.map((opt) => {
               const active = role === opt.id;
+              const locked =
+                isSupabaseConfigured &&
+                ((opt.id === 'employee' && !staffSession) ||
+                  (opt.id === 'admin' && staffSession?.role !== 'admin'));
               return (
                 <button
                   key={opt.id}
                   type="button"
                   onClick={() => onRoleChange(opt.id)}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                  className={`inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
                     active
                       ? 'bg-white text-[#362038] shadow-xs'
                       : 'text-[#6c5c70] hover:text-[#362038]'
                   }`}
                 >
+                  {locked && <Lock className="w-3 h-3 opacity-70" />}
                   {opt.label}
                 </button>
               );
             })}
           </div>
 
-          <span
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border ${
-              isSupabaseConfigured
-                ? 'bg-[#eaf5ec] text-[#246336] border-[#c8e6cf]'
-                : 'bg-[#fef6dc] text-[#8a610a] border-[#f4df9b]'
-            }`}
-            title={
-              isSupabaseConfigured
-                ? 'Connected live to Supabase database and storage'
-                : 'Running in browser demo mode until Supabase env keys are set'
-            }
-          >
+          <div className="flex items-center gap-2">
+            {staffSession && (
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white border border-[#dfd3e3] text-[#5c4362] hover:bg-[#f4ecf7] cursor-pointer"
+                title={`Signed in as ${staffSession.email} (${staffSession.role})`}
+              >
+                <LogOut className="w-3 h-3" />
+                <span className="hidden sm:inline">Sign out</span>
+              </button>
+            )}
+
             <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                isSupabaseConfigured ? 'bg-[#2a8a44]' : 'bg-[#d19a1c]'
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border ${
+                isSupabaseConfigured
+                  ? 'bg-[#eaf5ec] text-[#246336] border-[#c8e6cf]'
+                  : 'bg-[#fef6dc] text-[#8a610a] border-[#f4df9b]'
               }`}
-            />
-            {isSupabaseConfigured ? 'Supabase Live' : 'Demo Mode'}
-          </span>
+              title={
+                isSupabaseConfigured
+                  ? 'Connected live to Supabase database and storage'
+                  : 'Running in browser demo mode until Supabase env keys are set'
+              }
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  isSupabaseConfigured ? 'bg-[#2a8a44]' : 'bg-[#d19a1c]'
+                }`}
+              />
+              {isSupabaseConfigured ? 'Supabase Live' : 'Demo Mode'}
+            </span>
+          </div>
         </div>
 
         {/* Plum StudioManager Banner */}
@@ -92,7 +119,7 @@ export function Header({
           </div>
 
           <div className="flex items-center gap-2.5">
-            {role !== 'client' && (
+            {canSeeStaffAlerts && (
               <div className="relative">
                 <button
                   type="button"

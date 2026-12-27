@@ -35,6 +35,18 @@ Run the migration file in [`supabase/migrations/20261227000000_init_studio_manag
    - `VITE_SUPABASE_PUBLISHABLE_KEY`
 3. Deploy — you'll get a live HTTPS link you can send directly to your client!
 
-## Going Live With Real Client Data
+## Password Protection (Employee & Admin)
 
-Right now, the Employee and Admin views are open for easy **client preview/demo** (no login wall). Before putting real customer personal information into production, enable **Supabase Auth** (email/password for staff accounts) and restrict the `bookings` & `studio_settings` RLS policies so only signed-in staff can read/edit all orders.
+Employee and Admin views are protected with **Supabase Auth + Row Level Security (RLS)** so clients cannot see other clients' bookings or access staff tools (even via browser DevTools).
+
+To create your staff login accounts:
+1. Open **Supabase Dashboard → Authentication → Users → Add user → Create new user**.
+2. Create your **Admin** email + password (and optionally **Employee** account(s) for editors).
+3. Copy each user's UUID and run in **SQL Editor**:
+   ```sql
+   insert into public.staff_roles (user_id, role, display_name)
+   values
+     ('<ADMIN_USER_UUID>', 'admin', 'Admin'),
+     ('<EMPLOYEE_USER_UUID>', 'employee', 'Shayra');
+   ```
+4. Tip: under **Authentication → Sign In / Providers → User Signups**, toggle off **Allow new users to sign up** so only accounts you create can sign in.

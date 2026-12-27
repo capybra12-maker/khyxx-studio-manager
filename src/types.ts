@@ -1,5 +1,12 @@
 export type AppRole = 'client' | 'employee' | 'admin';
 
+export interface StaffSession {
+  userId: string;
+  email: string;
+  role: 'employee' | 'admin';
+  displayName: string;
+}
+
 export type EventType =
   | 'wedding'
   | 'debut'

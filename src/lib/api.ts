@@ -3,6 +3,7 @@ import type {
   BookingUpdateInput,
   NewBookingInput,
   ReferenceFile,
+  StaffSession,
   StudioSettings,
 } from '../types';
 import { DEFAULT_SETTINGS } from './catalog';
@@ -262,6 +263,67 @@ export async function fetchBookings(): Promise<Booking[]> {
   return (data ?? []).map((row) => normalizeBooking(row as Record<string, unknown>));
 }
 
+export async function fetchCurrentStaffSession(): Promise<StaffSession | null> {
+  if (!isSupabaseConfigured || !supabase) return null;
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError || !userData.user) return null;
+
+  const { data: roleRow, error: roleError } = await supabase
+    .from('staff_roles')
+    .select('role, display_name')
+    .eq('user_id', userData.user.id)
+    .maybeSingle();
+
+  if (roleError || !roleRow) return null;
+  return {
+    userId: userData.user.id,
+    email: userData.user.email ?? '',
+    role: roleRow.role as 'employee' | 'admin',
+    displayName: roleRow.display_name || userData.user.email || '',
+  };
+}
+
+export async function signInStaff(
+  email: string,
+  password: string,
+): Promise<StaffSession> {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error('Supabase is not configured yet.');
+  }
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email,
+    password,
+  });
+  if (error || !data.user) {
+    throw new Error('Invalid email or password.');
+  }
+
+  const { data: roleRow, error: roleError } = await supabase
+    .from('staff_roles')
+    .select('role, display_name')
+    .eq('user_id', data.user.id)
+    .maybeSingle();
+
+  if (roleError || !roleRow) {
+    await supabase.auth.signOut();
+    throw new Error(
+      'This account does not have staff access yet. Ask the studio admin to assign your role.',
+    );
+  }
+
+  return {
+    userId: data.user.id,
+    email: data.user.email ?? email,
+    role: roleRow.role as 'employee' | 'admin',
+    displayName: roleRow.display_name || data.user.email || email,
+  };
+}
+
+export async function signOutStaff(): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  await supabase.auth.signOut();
+}
+
 export async function fetchBookingByOrderCode(orderCode: string): Promise<Booking | null> {
   const clean = orderCode.trim().toUpperCase();
   if (!clean) return null;
@@ -271,13 +333,68 @@ export async function fetchBookingByOrderCode(orderCode: string): Promise<Bookin
       readLocalBookings().find((b) => b.order_code.toUpperCase() === clean) ?? null
     );
   }
-  const { data, error } = await supabase
-    .from('bookings')
-    .select('*')
-    .ilike('order_code', clean)
-    .maybeSingle();
+  const { data, error } = await supabase.rpc('get_booking_by_code', {
+    p_order_code: clean,
+  });
   if (error) throw error;
   return data ? normalizeBooking(data as Record<string, unknown>) : null;
+}
+
+export async function createClientBooking(input: NewBookingInput): Promise<Booking> {
+  if (!isSupabaseConfigured || !supabase) {
+    return createBooking(input);
+  }
+  const { data, error } = await supabase.rpc('create_client_booking', {
+    p_client_name: input.client_name.trim(),
+    p_client_contact: input.client_contact.trim(),
+    p_event_type: input.event_type,
+    p_service_availed: input.service_availed,
+    p_front_name: input.front_name.trim(),
+    p_event_date: input.event_date || null,
+    p_theme: input.theme.trim(),
+    p_platform: input.platform || 'FB Page',
+    p_selected_addons: input.selected_addons,
+  });
+  if (error) throw error;
+  return normalizeBooking(data as Record<string, unknown>);
+}
+
+export async function submitClientOrderForm(
+  orderCode: string,
+  payload: {
+    front_name: string;
+    event_date: string | null;
+    theme: string;
+    form_data: Record<string, string>;
+    reference_files: ReferenceFile[];
+    mark_completed: boolean;
+  },
+): Promise<Booking> {
+  if (!isSupabaseConfigured || !supabase) {
+    const existing = readLocalBookings().find(
+      (b) => b.order_code.toUpperCase() === orderCode.trim().toUpperCase(),
+    );
+    if (!existing) throw new Error('Order ID not found.');
+    return updateBooking(existing.id, {
+      front_name: payload.front_name,
+      event_date: payload.event_date,
+      theme: payload.theme,
+      form_data: payload.form_data,
+      reference_files: payload.reference_files,
+      form_completed: payload.mark_completed ? true : existing.form_completed,
+    });
+  }
+  const { data, error } = await supabase.rpc('submit_client_order_form', {
+    p_order_code: orderCode.trim().toUpperCase(),
+    p_front_name: payload.front_name,
+    p_event_date: payload.event_date,
+    p_theme: payload.theme,
+    p_form_data: payload.form_data,
+    p_reference_files: payload.reference_files,
+    p_mark_completed: payload.mark_completed,
+  });
+  if (error) throw error;
+  return normalizeBooking(data as Record<string, unknown>);
 }
 
 export async function createBooking(input: NewBookingInput): Promise<Booking> {
