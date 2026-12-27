@@ -10,6 +10,7 @@ dist-ssr
 
 # Logs & OS
 *.log
+*.tsbuildinfo
 .DS_Store
 Thumbs.db
 

@@ -219,6 +219,9 @@ create policy "Order references delete"
   to anon, authenticated
   using (bucket_id = 'order-references');
 
+-- Enable Realtime updates for live tracker sync
+alter publication supabase_realtime add table public.bookings, public.studio_settings;
+
 -- Seed default studio settings
 insert into public.studio_settings (id)
 values (1)
@@ -226,13 +229,14 @@ on conflict (id) do nothing;
 
 -- Seed clean sample bookings (fictional demo clients only)
 insert into public.bookings (
-  client_name, client_contact, booked_date, event_type, service_availed,
+  order_code, client_name, client_contact, booked_date, event_type, service_availed,
   front_name, event_date, theme, platform, form_completed, status,
   selected_addons, amount_due, paid, amount_paid, assigned_editor,
   form_data, staff_notes
 )
 values
 (
+  'KD-2027-0001',
   'Ms. Sophia Reyes', 'FB: Sophia Reyes', current_date - 12, 'wedding', 'website',
   'Elijah & Sophia', current_date + 112, 'Whimsical Garden', 'FB Page', true, 'in_progress',
   '["music", "rsvp_form", "countdown"]'::jsonb, 1159, true, 1159, 'Shayra',
@@ -263,6 +267,7 @@ values
   'Client wants watercolor botanical dividers.'
 ),
 (
+  'KD-2027-0002',
   'Ms. Chloe Navarro', 'TikTok: @chloenavarro', current_date - 10, 'debut', 'web_print',
   'Chloe at 18', current_date + 45, 'Dusty Blue', 'TikTok', true, 'completed',
   '["music", "album", "faqs"]'::jsonb, 1599, true, 1599, 'Milky',
@@ -284,6 +289,7 @@ values
   'Sent final web link and print-ready PDF.'
 ),
 (
+  'KD-2027-0003',
   'Ms. Hannah Mendoza', 'FB: Hannah Mendoza', current_date - 4, 'wedding', 'website',
   'Miguel & Hannah', current_date + 88, 'Sage', 'FB Page', false, 'not_started',
   '["map_links"]'::jsonb, 959, false, 0, '',
@@ -291,6 +297,7 @@ values
   'Waiting for client to finish the order form.'
 ),
 (
+  'KD-2027-0004',
   'Ms. Camille Torres', 'TikTok: @camille.t', current_date - 2, 'birthday_7th', 'template',
   'Mika''s 7th', current_date + 29, 'Spring', 'TikTok', true, 'not_started',
   '[]'::jsonb, 499, true, 499, 'Milky',
@@ -307,6 +314,7 @@ values
   'Ready-to-print template layout.'
 ),
 (
+  'KD-2027-0005',
   'Ms. Bianca Lim', 'IG: @biancalim', current_date - 1, 'save_the_date', 'save_the_date',
   'Noah & Bianca', current_date + 180, 'Olive', 'Instagram', true, 'in_progress',
   '["countdown", "music"]'::jsonb, 859, true, 859, 'Shayra',
@@ -324,3 +332,9 @@ values
   'Using countdown timer add-on.'
 )
 on conflict (order_code) do nothing;
+
+select setval(
+  'public.booking_order_seq',
+  greatest((select coalesce(max(id), 5) from public.bookings), 5),
+  true
+);
