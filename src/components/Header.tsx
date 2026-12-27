@@ -36,7 +36,7 @@ export function Header({
 
   return (
     <header className="sticky top-0 z-30 bg-[#fbf9f7]/90 backdrop-blur-md border-b border-[#ebe4ed]">
-      <div className="max-w-6xl mx-auto px-3 sm:px-6 pt-2.5 pb-3">
+      <div className="max-w-[1440px] mx-auto px-3 sm:px-6 pt-2.5 pb-3">
         {/* Top role switcher matching mockup */}
         <div className="flex items-center justify-between gap-2 mb-2.5">
           <div className="inline-flex items-center bg-[#efeaf1] p-1 rounded-xl gap-0.5">

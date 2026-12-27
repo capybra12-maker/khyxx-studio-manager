@@ -115,7 +115,7 @@ export function AdminView({
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-3 sm:px-6 pb-16 pt-4 space-y-5">
+    <div className="max-w-[1440px] mx-auto px-3 sm:px-6 pb-16 pt-4 space-y-5">
       {/* Top KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="bg-white rounded-2xl border border-[#ebe4ed] p-4 shadow-xs">
@@ -258,25 +258,27 @@ export function AdminView({
 
           {/* Clean Spreadsheet-Replacement Table */}
           <div className="overflow-x-auto thin-scroll">
-            <table className="w-full text-left border-collapse min-w-[1160px]">
+            <table className="w-full text-left border-collapse min-w-[1120px]">
               <thead>
-                <tr className="bg-[#362038] text-white text-[11px] uppercase tracking-wider">
-                  <th className="py-3 px-3 font-semibold">Client Name</th>
-                  <th className="py-3 px-2.5 font-semibold">Booked</th>
-                  <th className="py-3 px-2.5 font-semibold">Service</th>
-                  <th className="py-3 px-2.5 font-semibold">Front Name</th>
-                  <th className="py-3 px-2.5 font-semibold">Order Form</th>
-                  <th className="py-3 px-2.5 font-semibold">Theme</th>
-                  <th className="py-3 px-2.5 font-semibold">Platform</th>
-                  <th className="py-3 px-2.5 font-semibold">Status</th>
-                  <th className="py-3 px-2.5 font-semibold text-right">Due</th>
-                  <th className="py-3 px-2 font-semibold text-center">Paid</th>
-                  <th className="py-3 px-2.5 font-semibold text-right">Amt Paid</th>
-                  <th className="py-3 px-2.5 font-semibold text-right">
+                <tr className="bg-[#362038] text-white text-[10px] uppercase tracking-wider">
+                  <th className="py-3 pl-3 pr-2 font-semibold whitespace-nowrap">Client Name</th>
+                  <th className="py-3 px-2 font-semibold whitespace-nowrap">Booked</th>
+                  <th className="py-3 px-2 font-semibold whitespace-nowrap">Service</th>
+                  <th className="py-3 px-2 font-semibold whitespace-nowrap">Front Name</th>
+                  <th className="py-3 px-2 font-semibold whitespace-nowrap">Form</th>
+                  <th className="py-3 px-2 font-semibold whitespace-nowrap">Theme</th>
+                  <th className="py-3 px-2 font-semibold whitespace-nowrap">Platform</th>
+                  <th className="py-3 px-2 font-semibold whitespace-nowrap">Status</th>
+                  <th className="py-3 px-2 font-semibold text-right whitespace-nowrap">Due</th>
+                  <th className="py-3 px-1.5 font-semibold text-center whitespace-nowrap">Paid</th>
+                  <th className="py-3 px-2 font-semibold text-right whitespace-nowrap">Amt Paid</th>
+                  <th className="py-3 px-2 font-semibold text-right whitespace-nowrap">
                     {settings.commission_rate}%
                   </th>
-                  <th className="py-3 px-2.5 font-semibold">Who Edited</th>
-                  <th className="py-3 px-3 font-semibold text-right">Actions</th>
+                  <th className="py-3 px-2 font-semibold whitespace-nowrap">Editor</th>
+                  <th className="py-3 pl-2 pr-3 font-semibold text-right whitespace-nowrap sticky right-0 bg-[#362038] shadow-[-6px_0_10px_-6px_rgba(0,0,0,0.22)]">
+                    Actions
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#f1ebf3] text-xs">
@@ -298,35 +300,35 @@ export function AdminView({
                     return (
                       <tr
                         key={b.id}
-                        className="hover:bg-[#faf6fc]/70 transition-colors"
+                        className="group hover:bg-[#faf6fc] transition-colors"
                       >
-                        <td className="py-2.5 px-3">
+                        <td className="py-2.5 pl-3 pr-2 whitespace-nowrap">
                           <div className="font-bold text-[#2b1f2d]">
                             {b.client_name}
                           </div>
-                          <div className="text-[11px] text-[#7c6a80]">
+                          <div className="text-[11px] text-[#7c6a80] whitespace-nowrap">
                             {b.order_code}
                           </div>
                         </td>
-                        <td className="py-2.5 px-2.5 text-[#5b4860] whitespace-nowrap">
+                        <td className="py-2.5 px-2 text-[#5b4860] whitespace-nowrap">
                           {formatDate(b.booked_date)}
                         </td>
-                        <td className="py-2.5 px-2.5">
+                        <td className="py-2.5 px-2 whitespace-nowrap">
                           <ServiceBadge service={b.service_availed} />
                         </td>
-                        <td className="py-2.5 px-2.5 font-medium text-[#2b1f2d]">
+                        <td className="py-2.5 px-2 font-medium text-[#2b1f2d] whitespace-nowrap">
                           {b.front_name || <span className="text-[#b0a2b3]">—</span>}
                         </td>
-                        <td className="py-2.5 px-2.5">
+                        <td className="py-2.5 px-2 whitespace-nowrap">
                           <FormStatusBadge completed={b.form_completed} />
                         </td>
-                        <td className="py-2.5 px-2.5">
+                        <td className="py-2.5 px-2 whitespace-nowrap">
                           <ThemePill theme={b.theme} />
                         </td>
-                        <td className="py-2.5 px-2.5">
+                        <td className="py-2.5 px-2 whitespace-nowrap">
                           <PlatformPill platform={b.platform} />
                         </td>
-                        <td className="py-2.5 px-2.5">
+                        <td className="py-2.5 px-2 whitespace-nowrap">
                           <select
                             value={b.status}
                             onChange={(e) =>
@@ -341,10 +343,10 @@ export function AdminView({
                             <option value="completed">Completed</option>
                           </select>
                         </td>
-                        <td className="py-2.5 px-2.5 text-right font-semibold text-[#2b1f2d] whitespace-nowrap">
+                        <td className="py-2.5 px-2 text-right font-semibold text-[#2b1f2d] whitespace-nowrap">
                           {formatPHP(b.amount_due)}
                         </td>
-                        <td className="py-2.5 px-2 text-center">
+                        <td className="py-2.5 px-1.5 text-center">
                           <input
                             type="checkbox"
                             checked={b.paid}
@@ -364,13 +366,13 @@ export function AdminView({
                             className="w-4 h-4 accent-[#6d4674] cursor-pointer"
                           />
                         </td>
-                        <td className="py-2.5 px-2.5 text-right font-semibold text-[#246e38] whitespace-nowrap">
+                        <td className="py-2.5 px-2 text-right font-semibold text-[#246e38] whitespace-nowrap">
                           {b.amount_paid > 0 ? formatPHP(b.amount_paid) : '—'}
                         </td>
-                        <td className="py-2.5 px-2.5 text-right font-semibold text-[#6d4674] whitespace-nowrap">
+                        <td className="py-2.5 px-2 text-right font-semibold text-[#6d4674] whitespace-nowrap">
                           {share > 0 ? formatPHP(share) : '—'}
                         </td>
-                        <td className="py-2.5 px-2.5">
+                        <td className="py-2.5 px-2 whitespace-nowrap">
                           <select
                             value={b.assigned_editor}
                             onChange={(e) =>
@@ -388,7 +390,7 @@ export function AdminView({
                             ))}
                           </select>
                         </td>
-                        <td className="py-2.5 px-3">
+                        <td className="py-2.5 pl-2 pr-3 whitespace-nowrap sticky right-0 bg-white group-hover:bg-[#faf6fc] shadow-[-6px_0_10px_-6px_rgba(54,32,56,0.12)]">
                           <div className="flex items-center justify-end gap-1">
                             <button
                               type="button"

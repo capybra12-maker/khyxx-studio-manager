@@ -21,7 +21,7 @@ export function FormStatusBadge({ completed }: { completed: boolean }) {
           : 'bg-[#fdeceb] text-[#9b2c2c] border-[#f4c7c4]'
       }`}
     >
-      {completed ? 'Yes · Submitted' : 'Pending Form'}
+      {completed ? 'Yes' : 'Pending'}
     </span>
   );
 }
