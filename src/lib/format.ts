@@ -23,6 +23,13 @@ export function formatDate(dateStr: string | null | undefined): string {
   });
 }
 
+export function formatShortDate(dateStr: string | null | undefined): string {
+  if (!dateStr) return '—';
+  const parts = dateStr.split('-');
+  if (parts.length !== 3) return dateStr;
+  return `${Number(parts[1])}/${Number(parts[2])}/${parts[0].slice(2)}`;
+}
+
 export function todayISO(): string {
   const d = new Date();
   const y = d.getFullYear();
