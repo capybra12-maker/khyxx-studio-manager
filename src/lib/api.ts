@@ -1,0 +1,440 @@
+import type {
+  Booking,
+  BookingUpdateInput,
+  NewBookingInput,
+  ReferenceFile,
+  StudioSettings,
+} from '../types';
+import { DEFAULT_SETTINGS } from './catalog';
+import { todayISO } from './format';
+import { isSupabaseConfigured, STORAGE_BUCKET, supabase } from './supabase';
+
+const LOCAL_BOOKINGS_KEY = 'khyxx_sm_bookings_v1';
+const LOCAL_SETTINGS_KEY = 'khyxx_sm_settings_v1';
+const RECENT_ORDER_KEY = 'khyxx_sm_recent_order_code';
+
+export function getRecentOrderCode(): string | null {
+  try {
+    return localStorage.getItem(RECENT_ORDER_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setRecentOrderCode(code: string): void {
+  try {
+    localStorage.setItem(RECENT_ORDER_KEY, code);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function getDemoBookings(): Booking[] {
+  const now = new Date().toISOString();
+  const plusDays = (d: number) => {
+    const dt = new Date();
+    dt.setDate(dt.getDate() + d);
+    return dt.toISOString().slice(0, 10);
+  };
+  return [
+    {
+      id: 1,
+      order_code: 'KD-2027-0001',
+      client_name: 'Ms. Sophia Reyes',
+      client_contact: 'FB: Sophia Reyes',
+      booked_date: plusDays(-12),
+      event_type: 'wedding',
+      service_availed: 'website',
+      front_name: 'Elijah & Sophia',
+      event_date: plusDays(112),
+      theme: 'Whimsical Garden',
+      platform: 'FB Page',
+      form_completed: true,
+      status: 'in_progress',
+      selected_addons: ['music', 'rsvp_form', 'countdown'],
+      amount_due: 1159,
+      paid: true,
+      amount_paid: 1159,
+      assigned_editor: 'Shayra',
+      form_data: {
+        grooms_full_name: 'Elijah Marco Santos',
+        brides_full_name: 'Sophia Claire Reyes',
+        preferred_name_format: 'Elijah & Sophia',
+        ceremony_time: '2:00 PM',
+        ceremony_venue: 'St. Therese Garden Chapel',
+        ceremony_address: 'Tagaytay City, Cavite',
+        reception_venue: 'Fernwood Glass Pavilion',
+        reception_address: 'Silang, Cavite',
+        color_palette: 'Sage Green, Cream & Dusty Rose',
+        guest_dress_code: 'Garden Formal — Pastel or Earth Tones',
+        invitation_title: 'Together With Our Families',
+        hashtag: '#ElijahAndSophia2027',
+      },
+      reference_files: [],
+      staff_notes: 'Client wants watercolor botanical dividers.',
+      created_at: now,
+      updated_at: now,
+    },
+    {
+      id: 2,
+      order_code: 'KD-2027-0002',
+      client_name: 'Ms. Chloe Navarro',
+      client_contact: 'TikTok: @chloenavarro',
+      booked_date: plusDays(-10),
+      event_type: 'debut',
+      service_availed: 'web_print',
+      front_name: 'Chloe at 18',
+      event_date: plusDays(45),
+      theme: 'Dusty Blue',
+      platform: 'TikTok',
+      form_completed: true,
+      status: 'completed',
+      selected_addons: ['music', 'album', 'faqs'],
+      amount_due: 1599,
+      paid: true,
+      amount_paid: 1599,
+      assigned_editor: 'Milky',
+      form_data: {
+        full_name: 'Chloe Mae Navarro',
+        preferred_name_format: 'Chloe Mae',
+        event_time: '5:30 PM',
+        venue_name: 'Casa Bella Grand Ballroom',
+        venue_address: 'Quezon City, Metro Manila',
+        color_palette: 'Dusty Blue, Silver & White',
+      },
+      reference_files: [],
+      staff_notes: 'Sent final web link and print-ready PDF.',
+      created_at: now,
+      updated_at: now,
+    },
+    {
+      id: 3,
+      order_code: 'KD-2027-0003',
+      client_name: 'Ms. Hannah Mendoza',
+      client_contact: 'FB: Hannah Mendoza',
+      booked_date: plusDays(-4),
+      event_type: 'wedding',
+      service_availed: 'website',
+      front_name: 'Miguel & Hannah',
+      event_date: plusDays(88),
+      theme: 'Sage',
+      platform: 'FB Page',
+      form_completed: false,
+      status: 'not_started',
+      selected_addons: ['map_links'],
+      amount_due: 959,
+      paid: false,
+      amount_paid: 0,
+      assigned_editor: '',
+      form_data: {},
+      reference_files: [],
+      staff_notes: 'Waiting for client to finish the order form.',
+      created_at: now,
+      updated_at: now,
+    },
+  ];
+}
+
+function readLocalBookings(): Booking[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_BOOKINGS_KEY);
+    if (!raw) {
+      const seeded = getDemoBookings();
+      localStorage.setItem(LOCAL_BOOKINGS_KEY, JSON.stringify(seeded));
+      return seeded;
+    }
+    return JSON.parse(raw) as Booking[];
+  } catch {
+    return getDemoBookings();
+  }
+}
+
+function writeLocalBookings(items: Booking[]): void {
+  try {
+    localStorage.setItem(LOCAL_BOOKINGS_KEY, JSON.stringify(items));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function readLocalSettings(): StudioSettings {
+  try {
+    const raw = localStorage.getItem(LOCAL_SETTINGS_KEY);
+    if (!raw) return DEFAULT_SETTINGS;
+    return { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<StudioSettings>) };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+function normalizeBooking(row: Record<string, unknown>): Booking {
+  return {
+    id: Number(row.id),
+    order_code: String(row.order_code ?? ''),
+    client_name: String(row.client_name ?? ''),
+    client_contact: String(row.client_contact ?? ''),
+    booked_date: String(row.booked_date ?? todayISO()),
+    event_type: row.event_type as Booking['event_type'],
+    service_availed: row.service_availed as Booking['service_availed'],
+    front_name: String(row.front_name ?? ''),
+    event_date: row.event_date ? String(row.event_date) : null,
+    theme: String(row.theme ?? ''),
+    platform: String(row.platform ?? 'FB Page'),
+    form_completed: Boolean(row.form_completed),
+    status: (row.status as Booking['status']) ?? 'not_started',
+    selected_addons: Array.isArray(row.selected_addons)
+      ? (row.selected_addons as Booking['selected_addons'])
+      : [],
+    amount_due: Number(row.amount_due ?? 0),
+    paid: Boolean(row.paid),
+    amount_paid: Number(row.amount_paid ?? 0),
+    assigned_editor: String(row.assigned_editor ?? ''),
+    form_data:
+      row.form_data && typeof row.form_data === 'object'
+        ? (row.form_data as Record<string, string>)
+        : {},
+    reference_files: Array.isArray(row.reference_files)
+      ? (row.reference_files as ReferenceFile[])
+      : [],
+    staff_notes: String(row.staff_notes ?? ''),
+    created_at: String(row.created_at ?? new Date().toISOString()),
+    updated_at: String(row.updated_at ?? new Date().toISOString()),
+  };
+}
+
+export async function fetchSettings(): Promise<StudioSettings> {
+  if (!isSupabaseConfigured || !supabase) {
+    return readLocalSettings();
+  }
+  const { data, error } = await supabase
+    .from('studio_settings')
+    .select('*')
+    .eq('id', 1)
+    .single();
+  if (error) throw error;
+  return {
+    ...DEFAULT_SETTINGS,
+    ...data,
+    commission_rate: Number(data.commission_rate ?? 40),
+  };
+}
+
+export async function saveSettings(
+  updates: Omit<StudioSettings, 'id' | 'updated_at'>,
+): Promise<StudioSettings> {
+  if (!isSupabaseConfigured || !supabase) {
+    const next: StudioSettings = { ...updates, id: 1, updated_at: new Date().toISOString() };
+    localStorage.setItem(LOCAL_SETTINGS_KEY, JSON.stringify(next));
+    return next;
+  }
+  const { data, error } = await supabase
+    .from('studio_settings')
+    .update({
+      studio_name: updates.studio_name,
+      studio_subtitle: updates.studio_subtitle,
+      contact_note: updates.contact_note,
+      commission_rate: updates.commission_rate,
+      editors: updates.editors,
+      platforms: updates.platforms,
+      package_prices: updates.package_prices,
+      addon_prices: updates.addon_prices,
+    })
+    .eq('id', 1)
+    .select('*')
+    .single();
+  if (error) throw error;
+  return {
+    ...DEFAULT_SETTINGS,
+    ...data,
+    commission_rate: Number(data.commission_rate ?? 40),
+  };
+}
+
+export async function fetchBookings(): Promise<Booking[]> {
+  if (!isSupabaseConfigured || !supabase) {
+    return readLocalBookings().sort((a, b) => b.created_at.localeCompare(a.created_at));
+  }
+  const { data, error } = await supabase
+    .from('bookings')
+    .select('*')
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return (data ?? []).map((row) => normalizeBooking(row as Record<string, unknown>));
+}
+
+export async function fetchBookingByOrderCode(orderCode: string): Promise<Booking | null> {
+  const clean = orderCode.trim().toUpperCase();
+  if (!clean) return null;
+
+  if (!isSupabaseConfigured || !supabase) {
+    return (
+      readLocalBookings().find((b) => b.order_code.toUpperCase() === clean) ?? null
+    );
+  }
+  const { data, error } = await supabase
+    .from('bookings')
+    .select('*')
+    .ilike('order_code', clean)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? normalizeBooking(data as Record<string, unknown>) : null;
+}
+
+export async function createBooking(input: NewBookingInput): Promise<Booking> {
+  if (!isSupabaseConfigured || !supabase) {
+    const existing = readLocalBookings();
+    const nextNum = existing.reduce((m, b) => Math.max(m, b.id), 0) + 1;
+    const year = (input.event_date || input.booked_date || todayISO()).slice(0, 4);
+    const now = new Date().toISOString();
+    const created: Booking = {
+      id: nextNum,
+      order_code: `KD-${year}-${String(nextNum).padStart(4, '0')}`,
+      client_name: input.client_name.trim(),
+      client_contact: input.client_contact.trim(),
+      booked_date: input.booked_date || todayISO(),
+      event_type: input.event_type,
+      service_availed: input.service_availed,
+      front_name: input.front_name.trim(),
+      event_date: input.event_date || null,
+      theme: input.theme.trim(),
+      platform: input.platform || 'FB Page',
+      form_completed: false,
+      status: 'not_started',
+      selected_addons: input.selected_addons,
+      amount_due: input.amount_due,
+      paid: Boolean(input.paid),
+      amount_paid: Number(input.amount_paid ?? 0),
+      assigned_editor: input.assigned_editor ?? '',
+      form_data: {},
+      reference_files: [],
+      staff_notes: input.staff_notes ?? '',
+      created_at: now,
+      updated_at: now,
+    };
+    writeLocalBookings([created, ...existing]);
+    return created;
+  }
+
+  const { data, error } = await supabase
+    .from('bookings')
+    .insert({
+      order_code: '',
+      client_name: input.client_name.trim(),
+      client_contact: input.client_contact.trim(),
+      booked_date: input.booked_date || todayISO(),
+      event_type: input.event_type,
+      service_availed: input.service_availed,
+      front_name: input.front_name.trim(),
+      event_date: input.event_date || null,
+      theme: input.theme.trim(),
+      platform: input.platform || 'FB Page',
+      selected_addons: input.selected_addons,
+      amount_due: input.amount_due,
+      paid: Boolean(input.paid),
+      amount_paid: Number(input.amount_paid ?? 0),
+      assigned_editor: input.assigned_editor ?? '',
+      staff_notes: input.staff_notes ?? '',
+    })
+    .select('*')
+    .single();
+  if (error) throw error;
+  return normalizeBooking(data as Record<string, unknown>);
+}
+
+export async function updateBooking(
+  id: number,
+  updates: BookingUpdateInput,
+): Promise<Booking> {
+  if (!isSupabaseConfigured || !supabase) {
+    const list = readLocalBookings();
+    const idx = list.findIndex((b) => b.id === id);
+    if (idx === -1) throw new Error('Booking not found.');
+    const updated: Booking = {
+      ...list[idx],
+      ...updates,
+      updated_at: new Date().toISOString(),
+    };
+    const next = [...list];
+    next[idx] = updated;
+    writeLocalBookings(next);
+    return updated;
+  }
+
+  const { data, error } = await supabase
+    .from('bookings')
+    .update(updates)
+    .eq('id', id)
+    .select('*')
+    .single();
+  if (error) throw error;
+  return normalizeBooking(data as Record<string, unknown>);
+}
+
+export async function deleteBooking(id: number): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) {
+    const next = readLocalBookings().filter((b) => b.id !== id);
+    writeLocalBookings(next);
+    return;
+  }
+  const { error } = await supabase.from('bookings').delete().eq('id', id);
+  if (error) throw error;
+}
+
+export async function uploadReferenceFiles(
+  orderCode: string,
+  files: File[],
+): Promise<ReferenceFile[]> {
+  const uploaded: ReferenceFile[] = [];
+
+  for (const file of files) {
+    if (file.size > 6 * 1024 * 1024) {
+      throw new Error(`"${file.name}" is larger than 6 MB. Please pick a smaller file.`);
+    }
+
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const path = `${orderCode}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${safeName}`;
+
+    if (!isSupabaseConfigured || !supabase) {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error('Could not read file.'));
+        reader.readAsDataURL(file);
+      });
+      uploaded.push({
+        name: file.name,
+        path,
+        url: dataUrl,
+        size: file.size,
+        type: file.type,
+        uploaded_at: new Date().toISOString(),
+      });
+      continue;
+    }
+
+    const { error: uploadError } = await supabase.storage
+      .from(STORAGE_BUCKET)
+      .upload(path, file, {
+        contentType: file.type || 'application/octet-stream',
+        upsert: false,
+      });
+    if (uploadError) throw uploadError;
+
+    const { data: urlData } = supabase.storage.from(STORAGE_BUCKET).getPublicUrl(path);
+    uploaded.push({
+      name: file.name,
+      path,
+      url: urlData.publicUrl,
+      size: file.size,
+      type: file.type,
+      uploaded_at: new Date().toISOString(),
+    });
+  }
+
+  return uploaded;
+}
+
+export async function removeReferenceFile(file: ReferenceFile): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  await supabase.storage.from(STORAGE_BUCKET).remove([file.path]);
+}

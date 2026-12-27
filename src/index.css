@@ -1,0 +1,49 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --color-plum-950: #29182b;
+  --color-plum-900: #362038;
+  --color-plum-800: #462a49;
+  --color-plum-700: #5c3a60;
+  --color-plum-600: #6d4674;
+  --color-plum-500: #875c8f;
+  --color-plum-200: #e5d8ea;
+  --color-plum-100: #f2ebf4;
+  --color-plum-50: #f8f4fa;
+  --color-canvas: #fbf9f7;
+  --color-line: #ebe4ed;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--color-canvas);
+    color: #2b1f2d;
+  }
+
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+  }
+}
+
+/* Smooth subtle scrollbars for tracker table & drawers */
+.thin-scroll::-webkit-scrollbar {
+  height: 8px;
+  width: 8px;
+}
+
+.thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: #d8ccd9;
+  border-radius: 999px;
+}
+
+.thin-scroll::-webkit-scrollbar-thumb:hover {
+  background: #bfaabe;
+}

@@ -1,0 +1,177 @@
+import { useState } from 'react';
+import { Bell, CheckCircle2, Clock3, FileText, X } from 'lucide-react';
+import type { AppRole, Booking, StudioSettings } from '../types';
+import { EVENT_CATALOG } from '../lib/catalog';
+import { formatDate } from '../lib/format';
+import { isSupabaseConfigured } from '../lib/supabase';
+
+interface HeaderProps {
+  role: AppRole;
+  onRoleChange: (role: AppRole) => void;
+  settings: StudioSettings;
+  bookings: Booking[];
+  onOpenBooking?: (booking: Booking) => void;
+}
+
+const ROLE_OPTIONS: { id: AppRole; label: string; initial: string }[] = [
+  { id: 'client', label: 'Client', initial: 'C' },
+  { id: 'employee', label: 'Employee', initial: 'E' },
+  { id: 'admin', label: 'Admin', initial: 'A' },
+];
+
+export function Header({
+  role,
+  onRoleChange,
+  settings,
+  bookings,
+  onOpenBooking,
+}: HeaderProps) {
+  const [bellOpen, setBellOpen] = useState(false);
+
+  const pendingForms = bookings.filter((b) => !b.form_completed);
+  const unpaidOrders = bookings.filter((b) => !b.paid);
+  const alertCount = role === 'client' ? 0 : pendingForms.length + unpaidOrders.length;
+  const currentInitial = ROLE_OPTIONS.find((r) => r.id === role)?.initial ?? 'C';
+  const recentBookings = bookings.slice(0, 5);
+
+  return (
+    <header className="sticky top-0 z-30 bg-[#fbf9f7]/90 backdrop-blur-md border-b border-[#ebe4ed]">
+      <div className="max-w-6xl mx-auto px-3 sm:px-6 pt-2.5 pb-3">
+        {/* Top role switcher matching mockup */}
+        <div className="flex items-center justify-between gap-2 mb-2.5">
+          <div className="inline-flex items-center bg-[#efeaf1] p-1 rounded-xl gap-0.5">
+            {ROLE_OPTIONS.map((opt) => {
+              const active = role === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onRoleChange(opt.id)}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                    active
+                      ? 'bg-white text-[#362038] shadow-xs'
+                      : 'text-[#6c5c70] hover:text-[#362038]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <span
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border ${
+              isSupabaseConfigured
+                ? 'bg-[#eaf5ec] text-[#246336] border-[#c8e6cf]'
+                : 'bg-[#fef6dc] text-[#8a610a] border-[#f4df9b]'
+            }`}
+            title={
+              isSupabaseConfigured
+                ? 'Connected live to Supabase database and storage'
+                : 'Running in browser demo mode until Supabase env keys are set'
+            }
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                isSupabaseConfigured ? 'bg-[#2a8a44]' : 'bg-[#d19a1c]'
+              }`}
+            />
+            {isSupabaseConfigured ? 'Supabase Live' : 'Demo Mode'}
+          </span>
+        </div>
+
+        {/* Plum StudioManager Banner */}
+        <div className="relative bg-[#362038] text-white rounded-2xl px-4 sm:px-6 py-3.5 flex items-center justify-between shadow-sm">
+          <div>
+            <div className="text-base sm:text-lg font-bold tracking-tight leading-tight">
+              {settings.studio_name}
+            </div>
+            <div className="text-[10px] sm:text-[11px] tracking-[0.22em] text-[#d9c7dc] font-medium uppercase mt-0.5">
+              {settings.studio_subtitle}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            {role !== 'client' && (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setBellOpen((o) => !o)}
+                  aria-label="Recent notifications"
+                  className="relative w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <Bell className="w-4 h-4 text-white" />
+                  {alertCount > 0 && (
+                    <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#e49ab0] text-[#2d1422] text-[10px] font-bold flex items-center justify-center">
+                      {Math.min(alertCount, 99)}
+                    </span>
+                  )}
+                </button>
+
+                {bellOpen && (
+                  <div className="absolute right-0 mt-2 w-80 bg-white text-[#2b1f2d] rounded-2xl shadow-xl border border-[#e7deea] overflow-hidden z-50">
+                    <div className="flex items-center justify-between px-4 py-3 border-b border-[#f0eaf2] bg-[#faf7fb]">
+                      <span className="text-xs font-bold uppercase tracking-wider text-[#5b475f]">
+                        Studio Activity
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setBellOpen(false)}
+                        className="p-1 text-[#7b6b7f] hover:text-[#362038] cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="divide-y divide-[#f2edf4] max-h-80 overflow-y-auto thin-scroll">
+                      {recentBookings.length === 0 ? (
+                        <div className="p-4 text-xs text-[#7a6b7d] text-center">
+                          No bookings yet.
+                        </div>
+                      ) : (
+                        recentBookings.map((b) => (
+                          <button
+                            key={b.id}
+                            type="button"
+                            onClick={() => {
+                              setBellOpen(false);
+                              onOpenBooking?.(b);
+                            }}
+                            className="w-full text-left px-4 py-3 hover:bg-[#faf7fb] transition-colors flex items-start gap-2.5 cursor-pointer"
+                          >
+                            <div className="mt-0.5">
+                              {b.form_completed ? (
+                                <CheckCircle2 className="w-4 h-4 text-[#2e7d44]" />
+                              ) : !b.paid ? (
+                                <Clock3 className="w-4 h-4 text-[#b37b12]" />
+                              ) : (
+                                <FileText className="w-4 h-4 text-[#6d4674]" />
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-semibold text-[#2e1e31] truncate">
+                                {b.order_code} · {b.front_name || b.client_name}
+                              </div>
+                              <div className="text-[11px] text-[#756478] mt-0.5">
+                                {EVENT_CATALOG[b.event_type]?.shortLabel} ·{' '}
+                                {b.form_completed ? 'Form submitted' : 'Waiting for form'} ·{' '}
+                                {formatDate(b.booked_date)}
+                              </div>
+                            </div>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="w-9 h-9 rounded-full bg-[#f1e7f4] text-[#362038] text-sm font-bold flex items-center justify-center">
+              {currentInitial}
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+  );
+}

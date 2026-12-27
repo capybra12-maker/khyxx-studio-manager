@@ -1,0 +1,19 @@
+# Dependencies
+node_modules
+dist
+dist-ssr
+
+# Env files (keep .env.example committed)
+.env
+.env.local
+.env.*.local
+
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/*
+!.vscode/extensions.json
+.idea
