@@ -107,21 +107,12 @@ export function EmployeeView({
     const inProgress = visibleToMe.filter(
       (b) => b.status === 'in_progress' && b.assignment_status !== 'declined',
     ).length;
-    const commission = visibleToMe.reduce(
-      (sum, b) =>
-        sum +
-        (b.paid && b.assignment_status !== 'declined'
-          ? Math.round((b.amount_paid * settings.commission_rate) / 100)
-          : 0),
-      0,
-    );
     return {
       total: visibleToMe.length,
       awaiting,
       inProgress,
-      commission,
     };
-  }, [visibleToMe, settings.commission_rate]);
+  }, [visibleToMe]);
 
   const handleRespond = async (booking: Booking, next: AssignmentStatus) => {
     setBusyId(booking.id);
@@ -291,7 +282,7 @@ export function EmployeeView({
       )}
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="bg-white rounded-2xl border border-[#ebe4ed] p-4">
           <div className="text-xs font-medium text-[#7c6a80]">
             {isIndividualEmployee ? 'Assigned to You' : 'Shown Orders'}
@@ -312,14 +303,6 @@ export function EmployeeView({
           <div className="text-xs font-medium text-[#7c6a80]">In Progress</div>
           <div className="text-2xl font-extrabold text-[#9a6b0d] mt-1">
             {stats.inProgress}
-          </div>
-        </div>
-        <div className="bg-[#f4ecf7] rounded-2xl border border-[#e3d2e8] p-4">
-          <div className="text-xs font-semibold text-[#5e3964]">
-            {settings.commission_rate}% Share (Paid)
-          </div>
-          <div className="text-2xl font-extrabold text-[#362038] mt-1">
-            {formatPHP(stats.commission)}
           </div>
         </div>
       </div>
