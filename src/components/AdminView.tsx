@@ -152,19 +152,12 @@ export function AdminView({
       const bal = Math.max(0, (b.amount_due || 0) - (b.amount_paid || 0));
       return sum + bal;
     }, 0);
-    const totalCommission = bookings.reduce(
-      (sum, b) =>
-        sum +
-        (b.paid ? Math.round((b.amount_paid * settings.commission_rate) / 100) : 0),
-      0,
-    );
     return {
       totalBookings: bookings.length,
       totalCollected,
       pendingBalance,
-      totalCommission,
     };
-  }, [bookings, settings.commission_rate]);
+  }, [bookings]);
 
   const copyOrderLink = async (orderCode: string) => {
     const url = `${window.location.origin}${window.location.pathname}?order=${encodeURIComponent(orderCode)}`;
@@ -180,7 +173,7 @@ export function AdminView({
   return (
     <div className="max-w-[1440px] mx-auto px-3 sm:px-6 pb-16 pt-4 space-y-5">
       {/* Top KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="bg-white rounded-2xl border border-[#ebe4ed] p-4 shadow-xs">
           <div className="text-xs font-medium text-[#7c6a80]">Total Bookings</div>
           <div className="text-2xl font-extrabold text-[#2b1f2d] mt-1">
@@ -197,14 +190,6 @@ export function AdminView({
           <div className="text-xs font-semibold text-[#8a610a]">Pending Balance</div>
           <div className="text-2xl font-extrabold text-[#734f06] mt-1">
             {formatPHP(kpis.pendingBalance)}
-          </div>
-        </div>
-        <div className="bg-[#f4ecf7] rounded-2xl border border-[#e3d2e8] p-4 shadow-xs">
-          <div className="text-xs font-semibold text-[#5e3964]">
-            Editor Share ({settings.commission_rate}%)
-          </div>
-          <div className="text-2xl font-extrabold text-[#362038] mt-1">
-            {formatPHP(kpis.totalCommission)}
           </div>
         </div>
       </div>
@@ -490,9 +475,6 @@ export function AdminView({
                   <th className="py-2.5 px-1.5 font-semibold text-right whitespace-nowrap">Due</th>
                   <th className="py-2.5 px-1 font-semibold text-center whitespace-nowrap">Paid</th>
                   <th className="py-2.5 px-1.5 font-semibold text-right whitespace-nowrap">Paid Amt</th>
-                  <th className="py-2.5 px-1.5 font-semibold text-right whitespace-nowrap">
-                    {settings.commission_rate}%
-                  </th>
                   <th className="py-2.5 px-1.5 font-semibold whitespace-nowrap">Editor</th>
                   <th className="py-2.5 pl-1.5 pr-3 font-semibold text-right whitespace-nowrap sticky right-0 bg-[#362038] shadow-[-6px_0_10px_-6px_rgba(0,0,0,0.22)]">
                     Actions
@@ -503,7 +485,7 @@ export function AdminView({
                 {filtered.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={14}
+                      colSpan={13}
                       className="py-10 text-center text-sm text-[#847287]"
                     >
                       No bookings found. Try adjusting filters or click &ldquo;New
@@ -512,9 +494,6 @@ export function AdminView({
                   </tr>
                 ) : (
                   filtered.map((b) => {
-                    const share = b.paid
-                      ? Math.round((b.amount_paid * settings.commission_rate) / 100)
-                      : 0;
                     return (
                       <tr
                         key={b.id}
@@ -591,9 +570,6 @@ export function AdminView({
                         </td>
                         <td className="py-2 px-1.5 text-right font-semibold text-[#246e38] whitespace-nowrap">
                           {b.amount_paid > 0 ? formatPHP(b.amount_paid) : '—'}
-                        </td>
-                        <td className="py-2 px-1.5 text-right font-semibold text-[#6d4674] whitespace-nowrap">
-                          {share > 0 ? formatPHP(share) : '—'}
                         </td>
                         <td className="py-2 px-1.5 whitespace-nowrap">
                           <div className="flex flex-col items-start gap-1">
